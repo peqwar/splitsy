@@ -57,6 +57,25 @@ describe('sign-in (US1)', () => {
     await user.click(await screen.findByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('button', { name: /Continue as Alex/ })).toBeInTheDocument();
   });
+
+  it.each(['/history', '/settings', '/add'])('lands on Home after signing in from %s', async (path) => {
+    const { backend, user } = setup(null);
+    renderApp(backend, path);
+
+    await user.click(await screen.findByRole('button', { name: /Continue as Sam/ }));
+    await expectBalance("You're even");
+    expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('lands on Home when signing back in after signing out from Settings', async () => {
+    const { backend, user } = setup();
+    renderApp(backend, '/settings');
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await user.click(await screen.findByRole('button', { name: /Continue as Alex/ }));
+
+    await expectBalance("You're even");
+    expect(screen.queryByRole('heading', { name: 'Settings' })).not.toBeInTheDocument();
+  });
 });
 
 describe('add expense (US2, US3)', () => {

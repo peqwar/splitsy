@@ -1,4 +1,4 @@
-import { useLocation } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { ErrorText } from '../components/Layout';
 import { useBackend } from '../services/context';
 import { useSignIn } from '../services/queries';
@@ -11,6 +11,10 @@ export function SignInPage() {
   const backend = useBackend();
   const signIn = useSignIn();
   const location = useLocation();
+  const navigate = useNavigate();
+  // Whatever URL the user was on (a deep link, or Settings after signing out), start on Home.
+  const signInTo = (email?: string) =>
+    signIn.mutate(email, { onSuccess: () => navigate('/', { replace: true }) });
   // The real backend redirects back with ?auth_error=... when Google sign-in is refused.
   const authError = new URLSearchParams(location.search).get('auth_error');
   const error = signIn.error?.message ?? (authError ? (AUTH_ERRORS[authError] ?? 'Sign-in failed.') : null);
@@ -35,7 +39,7 @@ export function SignInPage() {
               key={account.email}
               type="button"
               disabled={signIn.isPending}
-              onClick={() => signIn.mutate(account.email)}
+              onClick={() => signInTo(account.email)}
               className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-left shadow-sm disabled:opacity-60"
             >
               <span className="block font-medium text-slate-900">Continue as {account.name}</span>
@@ -50,7 +54,7 @@ export function SignInPage() {
         <button
           type="button"
           disabled={signIn.isPending}
-          onClick={() => signIn.mutate(undefined)}
+          onClick={() => signInTo()}
           className="w-full rounded-xl bg-teal-700 px-4 py-3 font-semibold text-white disabled:opacity-60"
         >
           Sign in with Google
