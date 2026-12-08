@@ -1,7 +1,7 @@
 # Local PostgreSQL for development. Only reachable from this machine.
 services:
   postgres:
-    image: postgres:16
+    image: postgres:16-alpine
     environment:
       POSTGRES_USER: splitsy
       POSTGRES_PASSWORD: splitsy

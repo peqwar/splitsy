@@ -47,7 +47,7 @@ test-backend:
 	cd backend && uv run python -m pytest
 
 # Needs make db-up. The tests drop and recreate every table, so they get their own database.
-test-postgres: export TEST_DATABASE_URL = postgresql://splitsy:splitsy@localhost:5432/splitsy_test
+test-postgres: export TEST_DATABASE_URL = postgresql://splitsy:splitsy@127.0.0.1:5432/splitsy_test
 test-postgres:
 	-docker compose exec -T postgres createdb -U splitsy splitsy_test
 	cd backend && uv run python -m pytest

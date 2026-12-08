@@ -26,13 +26,13 @@ plain `postgres://` and `postgresql://` URLs are switched to the async driver.
 |---|---|
 | unset | SQLite file `backend/splitsy.db` |
 | `sqlite:///C:/path/to/file.db` | another SQLite file |
-| `postgresql://splitsy:splitsy@localhost:5432/splitsy` | the local PostgreSQL from `make db-up` |
+| `postgresql://splitsy:splitsy@127.0.0.1:5432/splitsy` | the local PostgreSQL from `make db-up` |
 
 For the local PostgreSQL, in PowerShell from the repo root:
 
 ```powershell
 make db-up
-$env:DATABASE_URL = "postgresql://splitsy:splitsy@localhost:5432/splitsy"
+$env:DATABASE_URL = "postgresql://splitsy:splitsy@127.0.0.1:5432/splitsy"
 make dev
 ```
 
