@@ -1,4 +1,4 @@
-.PHONY: help install dev backend web mock db-setup db-up db-down test test-backend test-postgres test-web lint
+.PHONY: help install dev backend web mock db-setup db-up db-down docker-up test test-backend test-postgres test-web lint
 .DEFAULT_GOAL := help
 
 help:
@@ -9,6 +9,7 @@ help:
 	@echo make mock    - run the app with the in-browser mock, no API needed
 	@echo make db-setup - create or update the tables in DATABASE_URL and add demo data
 	@echo make db-up   - start a local PostgreSQL in Docker, make db-down stops it
+	@echo make docker-up - build and run the production image on http://localhost:8080
 	@echo make test    - run all tests and the typecheck
 	@echo make lint    - lint and format check for the backend
 
@@ -26,6 +27,11 @@ db-up:
 
 db-down:
 	docker compose down
+
+# The production image with PostgreSQL and demo data. make db-down stops it.
+docker-up:
+	docker compose up -d --build --wait
+	docker compose exec -T -e SPLITSY_SEED_PASSWORD=splitsy-dev app python -m app.seed
 
 # Both servers in one terminal; Ctrl+C stops them.
 dev: db-setup

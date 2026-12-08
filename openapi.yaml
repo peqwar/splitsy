@@ -25,7 +25,8 @@ info:
 
     ## Same origin
     The app calls `/api/*` on its own origin and the proxy strips `/api` (see `web/vite.config.ts`),
-    so the paths here have no prefix and CORS is not needed. Production needs the same proxy rule.
+    so the paths here have no prefix and CORS is not needed. In production one server does the same:
+    it serves the built app at `/` and this API under `/api` (see `backend/app/site.py`).
 
     ## Splits
     Shares are computed and stored when an entry is saved, so changing a category default never

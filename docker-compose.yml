@@ -1,5 +1,16 @@
-# Local PostgreSQL for development. Only reachable from this machine.
+# For local use: PostgreSQL for development, and the app as it runs in production.
+# Both are only reachable from this machine. Don't deploy with these passwords.
 services:
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://splitsy:splitsy@postgres:5432/splitsy
+    ports:
+      - "127.0.0.1:8080:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     image: postgres:16-alpine
     environment:
