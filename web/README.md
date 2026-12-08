@@ -40,6 +40,8 @@ which get the `Backend` from React context.
 The interface adds four endpoints that the plan's API table doesn't list yet: `POST /auth/logout`,
 `GET /expenses/{id}`, `POST /expenses/{id}/restore` (undo of a delete) and `PATCH /groups/{id}/categories/{categoryId}`.
 `GET /me` is expected to return the user, their default group with its members, and their member id.
+After Google sign-in, the API's callback should redirect to `/` so the app opens on Home (the mock does the same),
+or to `/?auth_error=not_allowed` when the account isn't on the allowlist.
 
 ## Money and splits
 
