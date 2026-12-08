@@ -170,6 +170,7 @@ describe('split override (US4)', () => {
     await user.clear(mine);
     await user.type(mine, '60');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByTestId('split-summary')).toHaveTextContent("Percentages don't add up to 100");
 
     const partner = screen.getByLabelText('Sam %');
     await user.clear(partner);

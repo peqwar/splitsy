@@ -228,7 +228,11 @@ function ExpenseForm({
             <div>
               <p className="text-sm text-slate-500">Split</p>
               <p data-testid="split-summary" className="font-medium text-slate-900">
-                {percents ? formatSplit(percents, group.members, nameOf) : 'Pick a category'}
+                {percents
+                  ? formatSplit(percents, group.members, nameOf)
+                  : customInvalid
+                    ? "Percentages don't add up to 100"
+                    : 'Pick a category'}
                 {splitMode === 'default' && category && (
                   <span className="ml-1 text-sm font-normal text-slate-500">(category default)</span>
                 )}

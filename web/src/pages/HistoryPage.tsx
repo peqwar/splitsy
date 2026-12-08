@@ -26,8 +26,8 @@ export function HistoryPage() {
     <div className="space-y-4">
       <PageTitle>History</PageTitle>
 
-      <div className="grid grid-cols-3 gap-2 text-sm">
-        <label className="text-slate-600">
+      <div className="grid grid-cols-2 gap-2 text-sm">
+        <label className="col-span-2 text-slate-600">
           Month
           <input
             type="month"
