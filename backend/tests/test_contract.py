@@ -22,8 +22,8 @@ def test_spec_is_valid():
     validate(SPEC)
 
 
-def test_same_operations_and_same_authentication(store):
-    generated = create_app(store).openapi()
+def test_same_operations_and_same_authentication(db_url):
+    generated = create_app(db_url).openapi()
     expected = operations(SPEC)
     actual = operations(generated)
     # logout reads the token if there is one, but does not require it

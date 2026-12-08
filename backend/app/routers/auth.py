@@ -3,7 +3,7 @@ from fastapi import APIRouter, Response
 from ..auth import (
     BearerCredentials,
     CurrentSession,
-    Store,
+    StoreDep,
     authenticate,
     issue_token,
     revoke_token,
@@ -16,19 +16,19 @@ from .common import UNAUTHORIZED
 router = APIRouter()
 
 
-# A plain function: password hashing is slow on purpose, so it runs in a worker thread.
 @router.post("/auth/login", tags=["auth"], responses=UNAUTHORIZED)
-def sign_in(credentials: Credentials, store: Store) -> LoginResult:
-    user = authenticate(store, credentials.email, credentials.password)
+async def sign_in(credentials: Credentials, store: StoreDep) -> LoginResult:
+    user = await authenticate(store, credentials.email, credentials.password)
     if user is None:
         raise unauthorized("Wrong email or password.")
-    return LoginResult(access_token=issue_token(store, user), session=session_for(store, user))
+    session = await session_for(store, user)
+    return LoginResult(access_token=await issue_token(store, user.id), session=session)
 
 
 @router.post("/auth/logout", tags=["auth"], status_code=204)
-async def sign_out(store: Store, credentials: BearerCredentials) -> Response:
+async def sign_out(store: StoreDep, credentials: BearerCredentials) -> Response:
     if credentials:
-        revoke_token(store, credentials.credentials)
+        await revoke_token(store, credentials.credentials)
     return Response(status_code=204)
 
 

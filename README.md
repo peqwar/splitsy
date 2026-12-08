@@ -16,4 +16,6 @@ make install
 make dev       # API and app, http://localhost:5173
 ```
 
+Data is kept in `backend/splitsy.db`; see [the database section](backend/README.md#database) to use PostgreSQL.
+
 Sign in with `alex@example.com` or `sam@example.com`, password `splitsy-dev`. Run `make` to see the other targets.

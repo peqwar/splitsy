@@ -2,15 +2,18 @@
 
 import hashlib
 import secrets
+from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
 
 from .models import Session, User
-from .store import MemoryStore, TokenRecord, UserRecord, utcnow
+from .store import Store, utcnow
+from .tables import UserRow
 
 TOKEN_LIFETIME = timedelta(days=30)
 
@@ -26,20 +29,24 @@ def hash_password(password: str) -> str:
     return _hasher.hash(password)
 
 
-def get_store(request: Request) -> MemoryStore:
-    return request.app.state.store
+async def get_store(request: Request) -> AsyncIterator[Store]:
+    """One database session per request."""
+    async with request.app.state.sessions() as db:
+        yield Store(db)
 
 
-Store = Annotated[MemoryStore, Depends(get_store)]
+StoreDep = Annotated[Store, Depends(get_store)]
 
 
 def unauthorized(detail: str = "Not signed in.") -> HTTPException:
     return HTTPException(401, detail, headers={"WWW-Authenticate": "Bearer"})
 
 
-def authenticate(store: MemoryStore, email: str, password: str) -> UserRecord | None:
-    user = store.user_by_email(email)
-    valid = _hasher.verify(password, user.password_hash if user else _DUMMY_HASH)
+async def authenticate(store: Store, email: str, password: str) -> UserRow | None:
+    user = await store.user_by_email(email)
+    # Hashing is slow on purpose, so keep it off the event loop.
+    hashed = user.password_hash if user else _DUMMY_HASH
+    valid = await run_in_threadpool(_hasher.verify, password, hashed)
     return user if valid else None
 
 
@@ -47,32 +54,34 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def issue_token(store: MemoryStore, user: UserRecord) -> str:
+async def issue_token(store: Store, user_id: str) -> str:
     token = secrets.token_urlsafe(32)
-    store.tokens[_digest(token)] = TokenRecord(user.id, utcnow() + TOKEN_LIFETIME)
+    await store.add_token(_digest(token), user_id, utcnow() + TOKEN_LIFETIME)
     return token
 
 
-def revoke_token(store: MemoryStore, token: str) -> None:
-    store.tokens.pop(_digest(token), None)
+async def revoke_token(store: Store, token: str) -> None:
+    await store.delete_token(_digest(token))
 
 
-def session_for(store: MemoryStore, user: UserRecord) -> Session:
-    member = next(m for m in store.group.members if m.user_id == user.id)
+async def session_for(store: Store, user: UserRow) -> Session:
+    group = await store.default_group_for(user.id)
+    if group is None:
+        raise unauthorized("This account has no group.")
     return Session(
         user=User(id=user.id, email=user.email, name=user.name),
-        group=store.group,
-        member_id=member.id,
+        group=group,
+        member_id=next(m.id for m in group.members if m.user_id == user.id),
     )
 
 
-async def current_session(store: Store, credentials: BearerCredentials) -> Session:
+async def current_session(store: StoreDep, credentials: BearerCredentials) -> Session:
     if credentials is None:
         raise unauthorized()
-    record = store.tokens.get(_digest(credentials.credentials))
-    if record is None or record.expires_at <= utcnow():
+    user = await store.user_by_token(_digest(credentials.credentials))
+    if user is None:
         raise unauthorized()
-    return session_for(store, store.users[record.user_id])
+    return await session_for(store, user)
 
 
 CurrentSession = Annotated[Session, Depends(current_session)]

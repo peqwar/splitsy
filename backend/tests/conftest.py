@@ -1,5 +1,7 @@
 """Fixtures. Every response in the tests is checked against openapi.yaml."""
 
+import asyncio
+import os
 import re
 from pathlib import Path
 
@@ -7,9 +9,13 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
+from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.pool import NullPool
 
+from app.db import create_engine
 from app.main import create_app
-from app.seed import ALEX, GROUP_ID, SAM, create_seeded_store, seed_id
+from app.seed import ALEX, GROUP_ID, SAM, seed, seed_id
+from app.tables import Base
 
 SPEC = yaml.safe_load((Path(__file__).parents[2] / "openapi.yaml").read_text(encoding="utf-8"))
 PASSWORD = "test-password"
@@ -59,15 +65,50 @@ def login(client: TestClient, name: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['accessToken']}"}
 
 
+def run_db(url: str, work):
+    """Runs `await work(session)` against the test database, outside the app."""
+
+    async def main():
+        engine = create_engine(url, poolclass=NullPool)
+        try:
+            async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+                return await work(db)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(main())
+
+
+def reset_database(url: str, *, with_expenses: bool = False) -> None:
+    """Fresh tables with users, group and categories."""
+
+    async def rebuild():
+        engine = create_engine(url, poolclass=NullPool)
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.drop_all)
+            await connection.run_sync(Base.metadata.create_all)
+        await engine.dispose()
+
+    asyncio.run(rebuild())
+    run_db(url, lambda db: seed(db, PASSWORD, with_expenses=with_expenses))
+
+
+def make_client(url: str) -> "ContractClient":
+    # NullPool: the test client may use a new event loop for each request.
+    return ContractClient(create_app(url, poolclass=NullPool))
+
+
 @pytest.fixture
-def store():
+def db_url(tmp_path):
+    """A throwaway SQLite file, or TEST_DATABASE_URL. Its tables are dropped and recreated."""
+    return os.getenv("TEST_DATABASE_URL") or f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
+
+
+@pytest.fixture
+def anon(db_url):
     """Users, group and categories, with an empty ledger."""
-    return create_seeded_store(PASSWORD, with_expenses=False)
-
-
-@pytest.fixture
-def anon(store):
-    return ContractClient(create_app(store))
+    reset_database(db_url)
+    return make_client(db_url)
 
 
 @pytest.fixture

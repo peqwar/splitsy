@@ -4,8 +4,12 @@ version = "0.1.0"
 description = "Splitsy API: shared expenses and a live balance for two"
 requires-python = ">=3.12"
 dependencies = [
+    "aiosqlite>=0.22.1",
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
     "fastapi>=0.165.2",
     "pwdlib[argon2]>=0.4.2",
+    "sqlalchemy[asyncio]>=2.1.10",
     "uvicorn[standard]>=0.56.0",
 ]
 

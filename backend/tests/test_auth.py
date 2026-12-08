@@ -1,12 +1,13 @@
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select, update
 
-from app.main import create_app
-from app.seed import ALEX, GROUP_ID, create_seeded_store
+from app.seed import ALEX, GROUP_ID
 from app.store import utcnow
+from app.tables import TokenRow, UserRow
 
-from .conftest import GROUP, PASSWORD, SPEC, ContractClient, login
+from .conftest import GROUP, PASSWORD, SPEC, login, make_client, reset_database, run_db
 
 
 def test_login_returns_a_token_and_the_session(anon):
@@ -26,11 +27,16 @@ def test_wrong_password_and_unknown_email_look_the_same(anon, email):
     assert response.json() == {"detail": "Wrong email or password."}
 
 
-def test_passwords_and_tokens_are_not_stored_in_clear(anon, store):
+def test_passwords_and_tokens_are_not_stored_in_clear(anon, db_url):
     token = login(anon, "alex")["Authorization"].removeprefix("Bearer ")
-    assert all(u.password_hash.startswith("$argon2") for u in store.users.values())
-    assert PASSWORD not in repr(store.users)
-    assert token not in store.tokens
+
+    async def read(db):
+        users = list(await db.scalars(select(UserRow)))
+        return users, list(await db.scalars(select(TokenRow.token_hash)))
+
+    users, hashes = run_db(db_url, read)
+    assert all(u.password_hash.startswith("$argon2") for u in users)
+    assert len(hashes) == 1 and token not in hashes
 
 
 PROTECTED = [
@@ -62,10 +68,15 @@ def test_logout_without_a_token_succeeds(anon):
     assert anon.post("/auth/logout").status_code == 204
 
 
-def test_tokens_expire_after_30_days(client, store):
-    record = next(iter(store.tokens.values()))
-    assert record.expires_at - utcnow() > timedelta(days=29, hours=23)
-    record.expires_at = utcnow() - timedelta(seconds=1)
+def test_tokens_expire_after_30_days(client, db_url):
+    expires_at = run_db(db_url, lambda db: db.scalar(select(TokenRow.expires_at)))
+    assert expires_at - utcnow() > timedelta(days=29, hours=23)
+
+    async def expire(db):
+        await db.execute(update(TokenRow).values(expires_at=utcnow() - timedelta(seconds=1)))
+        await db.commit()
+
+    run_db(db_url, expire)
     assert client.get("/me").status_code == 401
 
 
@@ -74,8 +85,9 @@ def test_other_groups_are_not_found(client):
     assert client.get(f"{GROUP}/balance").status_code == 200
 
 
-def test_seeded_app_has_data_to_show():
-    client = ContractClient(create_app(create_seeded_store(PASSWORD)))
+def test_seeded_database_has_data_to_show(db_url):
+    reset_database(db_url, with_expenses=True)
+    client = make_client(db_url)
     client.headers.update(login(client, "sam"))
     assert len(client.get(f"{GROUP}/expenses").json()) == 15
     assert len(client.get(f"{GROUP}/categories").json()) == 6

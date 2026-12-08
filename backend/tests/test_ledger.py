@@ -1,14 +1,18 @@
 """Property tests for rounding and for the balance over random sequences of changes (US5)."""
 
+import os
+
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from sqlalchemy import delete
 
 from app.ledger import compute_shares, net_balances
-from app.main import create_app
 from app.models import MAX_CENTS, Expense
-from app.seed import ALEX, SAM, create_seeded_store
+from app.seed import ALEX, SAM
+from app.tables import ExpenseRow, ShareRow
 
-from .conftest import GROUP, PASSWORD, ContractClient, balance, expense, login, transfer
+from .conftest import GROUP, balance, expense, login, make_client, reset_database, run_db, transfer
 
 MEMBERS = [ALEX, SAM]
 amounts = st.integers(1, MAX_CENTS)
@@ -37,36 +41,48 @@ operations = st.lists(
     max_size=15,
 )
 
-_client = ContractClient(create_app(create_seeded_store(PASSWORD, with_expenses=False)))
-_client.headers.update(login(_client, "alex"))
+
+@pytest.fixture(scope="module")
+def ledger(tmp_path_factory):
+    """One signed-in client for all the generated examples."""
+    path = tmp_path_factory.mktemp("ledger") / "test.db"
+    url = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{path.as_posix()}"
+    reset_database(url)
+    client = make_client(url)
+    client.headers.update(login(client, "alex"))
+    return client, url
+
+
+async def clear(db):
+    await db.execute(delete(ShareRow))
+    await db.execute(delete(ExpenseRow))
+    await db.commit()
 
 
 @settings(max_examples=30, deadline=None)
-@given(operations)
-def test_balance_matches_the_entries_after_any_sequence(ops):
-    store = _client.app.state.store
-    store.expenses.clear()
-    ids: list[str] = []
+@given(ops=operations)
+def test_balance_matches_the_entries_after_any_sequence(ledger, ops):
+    client, url = ledger
+    run_db(url, clear)
+    entries: list[tuple[str, str]] = []  # (id, kind)
     for action, cents, pct, payer, pick in ops:
         other = SAM if payer == ALEX else ALEX
         split = {"type": "percent", "percents": {ALEX: pct, SAM: 100 - pct}}
-        if action == "add":
-            body = expense(cents, payer, split)
-            ids.append(_client.post(f"{GROUP}/expenses", json=body).json()["id"])
-        elif action == "transfer":
-            body = transfer(cents, payer, other)
-            ids.append(_client.post(f"{GROUP}/expenses", json=body).json()["id"])
-        elif ids:
-            url = f"/expenses/{ids[pick % len(ids)]}"
+        if action in ("add", "transfer"):
+            body = (
+                expense(cents, payer, split) if action == "add" else transfer(cents, payer, other)
+            )
+            created = client.post(f"{GROUP}/expenses", json=body).json()
+            entries.append((created["id"], created["kind"]))
+        elif entries:
+            entry_id, kind = entries[pick % len(entries)]
             if action == "delete":
-                _client.delete(url)
+                client.delete(f"/expenses/{entry_id}")
             elif action == "restore":
-                _client.post(f"{url}/restore")
-            else:
-                current = store.get_expense(ids[pick % len(ids)])
-                if current and current.kind == "expense":
-                    _client.patch(url, json=expense(cents, payer, split))
+                client.post(f"/expenses/{entry_id}/restore")
+            elif kind == "expense":
+                client.patch(f"/expenses/{entry_id}", json=expense(cents, payer, split))
 
-    listed = [Expense.model_validate(e) for e in _client.get(f"{GROUP}/expenses").json()]
-    assert balance(_client) == net_balances(listed, MEMBERS)
-    assert sum(balance(_client).values()) == 0
+    listed = [Expense.model_validate(e) for e in client.get(f"{GROUP}/expenses").json()]
+    assert balance(client) == net_balances(listed, MEMBERS)
+    assert sum(balance(client).values()) == 0

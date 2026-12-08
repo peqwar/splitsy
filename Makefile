@@ -1,4 +1,4 @@
-.PHONY: help install dev backend web mock test test-backend test-web lint
+.PHONY: help install dev backend web mock db-setup db-up db-down test test-backend test-postgres test-web lint
 .DEFAULT_GOAL := help
 
 help:
@@ -7,6 +7,8 @@ help:
 	@echo make backend - run only the API on http://localhost:8000
 	@echo make web     - run only the app, pointed at the API
 	@echo make mock    - run the app with the in-browser mock, no API needed
+	@echo make db-setup - create or update the tables in DATABASE_URL and add demo data
+	@echo make db-up   - start a local PostgreSQL in Docker, make db-down stops it
 	@echo make test    - run all tests and the typecheck
 	@echo make lint    - lint and format check for the backend
 
@@ -14,11 +16,22 @@ install:
 	cd backend && uv sync
 	cd web && npm install
 
+# The server uses DATABASE_URL; without it, the SQLite file backend/splitsy.db.
+db-setup:
+	cd backend && uv run python -m alembic upgrade head
+	cd backend && uv run python -m app.seed
+
+db-up:
+	docker compose up -d --wait postgres
+
+db-down:
+	docker compose down
+
 # Both servers in one terminal; Ctrl+C stops them.
-dev:
+dev: db-setup
 	$(MAKE) -j2 backend web
 
-backend:
+backend: db-setup
 	cd backend && uv run python -m uvicorn app.main:app --reload
 
 web:
@@ -31,6 +44,12 @@ test: test-backend test-web
 
 # "python -m pytest": Windows Application Control blocks the pytest launcher.
 test-backend:
+	cd backend && uv run python -m pytest
+
+# Needs make db-up. The tests drop and recreate every table, so they get their own database.
+test-postgres: export TEST_DATABASE_URL = postgresql://splitsy:splitsy@localhost:5432/splitsy_test
+test-postgres:
+	-docker compose exec -T postgres createdb -U splitsy splitsy_test
 	cd backend && uv run python -m pytest
 
 test-web:

@@ -1,13 +1,22 @@
-"""Demo data: two partners, their categories and a few months of entries."""
+"""Demo data: two partners, their categories and a few months of entries.
 
+Run `python -m app.seed` after the migrations. It does nothing if there are users already.
+"""
+
+import asyncio
 import os
 from datetime import date, timedelta
 from uuid import NAMESPACE_URL, uuid5
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
 from .auth import hash_password
+from .db import create_engine, database_url
 from .ledger import compute_shares
-from .models import Category, Expense, Group, Member
-from .store import MemoryStore, UserRecord, utcnow
+from .models import Category, Expense
+from .store import Store, utcnow
+from .tables import GroupRow, MemberRow, UserRow
 
 DEFAULT_PASSWORD = "splitsy-dev"  # development only; override with SPLITSY_SEED_PASSWORD
 
@@ -53,27 +62,41 @@ EXPENSES = [
 TRANSFERS = [(20, SAM, ALEX, 20000)]
 
 
-def create_seeded_store(password: str | None = None, *, with_expenses: bool = True) -> MemoryStore:
-    password = password or os.getenv("SPLITSY_SEED_PASSWORD") or DEFAULT_PASSWORD
-    members = [
-        Member(id=ALEX, user_id=seed_id("user:alex"), display_name="Alex"),
-        Member(id=SAM, user_id=seed_id("user:sam"), display_name="Sam"),
-    ]
-    store = MemoryStore(group=Group(id=GROUP_ID, name="Alex & Sam", members=members))
+async def seed(db: AsyncSession, password: str, *, with_expenses: bool = True) -> bool:
+    """Fills an empty database. Returns False if it already has users."""
+    if await db.scalar(select(UserRow.id).limit(1)):
+        return False
+    now = utcnow()
+    people = [("alex", "Alex", ALEX), ("sam", "Sam", SAM)]
 
-    for member in members:
-        name = member.display_name
-        store.add_user(
-            UserRecord(
-                id=member.user_id,
-                email=f"{name.lower()}@example.com",
+    # Flush in dependency order: the tables have no ORM relationships to sort it out.
+    db.add(GroupRow(id=GROUP_ID, name="Alex & Sam", is_default=True, created_at=now))
+    for key, name, _member_id in people:
+        db.add(
+            UserRow(
+                id=seed_id(f"user:{key}"),
+                email=f"{key}@example.com",
                 name=name,
                 password_hash=hash_password(password),
+                created_at=now,
             )
         )
+    await db.flush()
+    for position, (key, name, member_id) in enumerate(people):
+        db.add(
+            MemberRow(
+                id=member_id,
+                group_id=GROUP_ID,
+                user_id=seed_id(f"user:{key}"),
+                display_name=name,
+                position=position,
+            )
+        )
+    await db.commit()
 
+    store = Store(db)
     for name, alex_pct in CATEGORIES.items():
-        store.save_category(
+        await store.add_category(
             Category(
                 id=seed_id(f"category:{name}"),
                 group_id=GROUP_ID,
@@ -82,45 +105,44 @@ def create_seeded_store(password: str | None = None, *, with_expenses: bool = Tr
                 archived=False,
             )
         )
-
     if with_expenses:
-        _seed_entries(store)
-    return store
+        await _seed_entries(store)
+    return True
 
 
-def _seed_entries(store: MemoryStore) -> None:
-    now = utcnow()
+async def _seed_entries(store: Store) -> None:
     today = date.today()
-    common = {
-        "group_id": GROUP_ID,
-        "source": "pwa",
-        "created_by": seed_id("user:alex"),
-        "created_at": now,
-        "updated_at": now,
-    }
+
+    def common() -> dict:
+        now = utcnow()
+        return {
+            "group_id": GROUP_ID,
+            "source": "pwa",
+            "created_by": seed_id("user:alex"),
+            "created_at": now,
+            "updated_at": now,
+        }
 
     for i, (days_ago, description, category, payer, cents, override) in enumerate(EXPENSES):
-        chosen = store.categories[seed_id(f"category:{category}")]
-        percents = (
-            chosen.default_split if override is None else {ALEX: override, SAM: 100 - override}
-        )
-        store.add_expense(
+        alex_pct = CATEGORIES[category] if override is None else override
+        percents = {ALEX: alex_pct, SAM: 100 - alex_pct}
+        await store.add_expense(
             Expense(
                 id=seed_id(f"expense:{i}"),
                 kind="expense",
                 amount_cents=cents,
                 description=description,
-                category_id=chosen.id,
+                category_id=seed_id(f"category:{category}"),
                 paid_by=payer,
                 occurred_on=today - timedelta(days=days_ago),
                 split_overridden=override is not None,
                 shares=compute_shares(cents, percents, payer, [ALEX, SAM]),
-                **common,
+                **common(),
             )
         )
 
     for i, (days_ago, sender, receiver, cents) in enumerate(TRANSFERS):
-        store.add_expense(
+        await store.add_expense(
             Expense(
                 id=seed_id(f"transfer:{i}"),
                 kind="transfer",
@@ -131,6 +153,23 @@ def _seed_entries(store: MemoryStore) -> None:
                 occurred_on=today - timedelta(days=days_ago),
                 split_overridden=False,
                 shares={receiver: cents},
-                **common,
+                **common(),
             )
         )
+
+
+async def main() -> None:
+    url = database_url()
+    password = os.getenv("SPLITSY_SEED_PASSWORD")
+    local = url.get_backend_name() == "sqlite" or url.host in ("localhost", "127.0.0.1")
+    if not password and not local:
+        raise SystemExit("Set SPLITSY_SEED_PASSWORD to seed a database that is not local.")
+    engine = create_engine()
+    async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+        added = await seed(db, password or DEFAULT_PASSWORD)
+    await engine.dispose()
+    print("Seeded the demo data." if added else "The database already has users; nothing to do.")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
