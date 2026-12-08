@@ -15,9 +15,9 @@ import type {
  * UI code never calls fetch: it goes through this interface (via the hooks in
  * ./queries.ts), so the real API and the in-browser mock are interchangeable.
  *
- * HTTP mapping (see httpBackend.ts), following _docs/plan.md §6:
+ * HTTP mapping (see httpBackend.ts), as specified in openapi.yaml:
  *   getSession       GET    /me
- *   signIn           GET    /auth/google/login (browser redirect)
+ *   signIn           POST   /auth/login                        (*)
  *   signOut          POST   /auth/logout                       (*)
  *   getBalance       GET    /groups/{id}/balance
  *   listExpenses     GET    /groups/{id}/expenses?from&to&category&paid_by&limit
@@ -29,13 +29,13 @@ import type {
  *   listCategories   GET    /groups/{id}/categories
  *   createCategory   POST   /groups/{id}/categories
  *   updateCategory   PATCH  /groups/{id}/categories/{categoryId}
- * (*) not in the plan's endpoint table yet; the backend needs to add them.
+ * (*) not in the endpoint table of _docs/plan.md §6.
  */
 export interface Backend {
   /** null when nobody is signed in (or the session expired). */
   getSession(): Promise<Session | null>;
-  /** Mock: signs in as `email`. HTTP: redirects to Google and never resolves. */
-  signIn(email?: string): Promise<Session>;
+  /** Rejects with 401 on bad credentials. The mock ignores the password. */
+  signIn(email: string, password?: string): Promise<Session>;
   signOut(): Promise<void>;
 
   getBalance(groupId: string): Promise<MemberBalance[]>;

@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackendError } from './backend';
-import { createHttpBackend, toQuery } from './httpBackend';
+import { createHttpBackend, TOKEN_STORAGE_KEY, toQuery } from './httpBackend';
 import type { ExpenseInput } from './types';
 
 function fakeFetch(response: { status?: number; body?: unknown } = {}) {
@@ -49,7 +49,6 @@ describe('http backend: endpoint mapping (plan §6)', () => {
     const [calledUrl, init] = fetchImpl.mock.calls[0];
     expect(calledUrl).toBe(url);
     expect(init?.method).toBe(method);
-    expect(init?.credentials).toBe('include');
   });
 
   it('sends the body as JSON', async () => {
@@ -71,6 +70,41 @@ describe('http backend: endpoint mapping (plan §6)', () => {
       '?from=2026-12-01&to=2026-12-31&category=c1&paid_by=m1&limit=10',
     );
     expect(toQuery({})).toBe('');
+  });
+});
+
+describe('http backend: bearer token', () => {
+  const session = { memberId: 'm1' };
+
+  beforeEach(() => localStorage.clear());
+
+  it('signs in, keeps the token and sends it afterwards', async () => {
+    const fetchImpl = fakeFetch({ body: { accessToken: 't0k3n', tokenType: 'bearer', session } });
+    const b = createHttpBackend('/api', fetchImpl);
+    await expect(b.signIn('alex@example.com', 'secret')).resolves.toEqual(session);
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/auth/login');
+    expect(JSON.parse(fetchImpl.mock.calls[0][1]!.body as string)).toEqual({
+      email: 'alex@example.com',
+      password: 'secret',
+    });
+
+    await b.getBalance('g1');
+    expect(fetchImpl.mock.calls[1][1]!.headers).toEqual({ Authorization: 'Bearer t0k3n' });
+  });
+
+  it('forgets the token on sign out', async () => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, 't0k3n');
+    const fetchImpl = fakeFetch({ status: 204 });
+    await createHttpBackend('/api', fetchImpl).signOut();
+    expect(fetchImpl.mock.calls[0][1]!.headers).toEqual({ Authorization: 'Bearer t0k3n' });
+    expect(localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('forgets a rejected token', async () => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, 'stale');
+    const b = createHttpBackend('/api', fakeFetch({ status: 401, body: { detail: 'Not signed in.' } }));
+    await expect(b.getSession()).resolves.toBeNull();
+    expect(localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
   });
 });
 
