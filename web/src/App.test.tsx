@@ -39,6 +39,22 @@ const groceries = (overrides: Partial<Extract<ExpenseInput, { kind: 'expense' }>
 const expectBalance = (text: string) =>
   waitFor(() => expect(screen.getByTestId('balance')).toHaveTextContent(text));
 
+describe('navigation', () => {
+  it('opens every page at the top, so Home shows the balance', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo');
+    const { backend, user } = setup();
+    renderApp(backend, '/settings');
+    await screen.findByRole('button', { name: 'Sign out' });
+    scrollTo.mockClear();
+
+    await user.click(screen.getByRole('link', { name: 'Home' }));
+
+    await expectBalance("You're even");
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    scrollTo.mockRestore();
+  });
+});
+
 describe('sign-in (US1)', () => {
   it('denies a non-allowlisted account and lets an allowlisted one in', async () => {
     const { backend, user } = setup(null);
