@@ -6,3 +6,14 @@ Shared expenses tracker for two partners: log expenses, split them by category d
 - API contract: [`openapi.yaml`](openapi.yaml)
 - Backend (FastAPI): [`backend/`](backend/README.md)
 - Frontend (PWA): [`web/`](web/README.md)
+
+## Run it
+
+Needs [uv](https://docs.astral.sh/uv/), Node.js 20+ and `make` (on Windows: `winget install ezwinports.make`).
+
+```bash
+make install
+make dev       # API and app, http://localhost:5173
+```
+
+Sign in with `alex@example.com` or `sam@example.com`, password `splitsy-dev`. Run `make` to see the other targets.
