@@ -1,0 +1,578 @@
+openapi: 3.1.0
+
+info:
+  title: Splitsy API
+  version: 0.1.0
+  description: |
+    Backend contract expected by the PWA in `web/`. It is derived from
+    `web/src/services/{backend,types,httpBackend,mockBackend}.ts` and `_docs/plan.md`.
+
+    ## Conventions
+    - JSON with camelCase keys. Query parameters are `from`, `to`, `category`, `paid_by`, `limit`.
+    - Money is **integer cents** on the wire (the database keeps `numeric(12,2)`). Never floats.
+    - Calendar dates are `YYYY-MM-DD`; timestamps are RFC 3339 in UTC.
+    - Errors use FastAPI's `{ "detail": ... }` shape. The frontend shows `detail` to the user.
+    - Responses that have no body must be `204`: the client parses JSON on any other success status.
+
+    ## Authentication
+    Google sign-in for an allowlist of two emails, then a session cookie (`HttpOnly`, `Secure`,
+    `SameSite=Lax`) valid for at least 30 days. Every endpoint needs the cookie except the three
+    under `/auth`. Without a valid session the API answers `401`, and the app returns to the
+    sign-in screen.
+
+    Either partner may read, edit, delete and restore any entry of their group.
+    A group, expense or category outside the caller's group answers `404`.
+
+    ## Same origin
+    The app calls `/api/*` on its own origin and the proxy strips `/api` (see `web/vite.config.ts`),
+    so the paths here have no prefix and CORS is not needed. Production needs the same proxy rule.
+
+    ## Splits
+    Shares are computed and stored when an entry is saved, so changing a category default never
+    rewrites past entries. For an expense, each member's share is
+    `floor(amountCents * percent / 100)` and the leftover cents go to the payer, so shares always
+    add up to the amount. A transfer has a single share: `{ receiverId: amountCents }`.
+
+servers:
+  - url: /api
+    description: As seen by the browser, through the proxy
+  - url: http://localhost:8000
+    description: Local FastAPI server, no prefix
+
+security:
+  - sessionCookie: []
+
+tags:
+  - name: auth
+  - name: session
+  - name: ledger
+  - name: categories
+
+paths:
+  /auth/google/login:
+    get:
+      tags: [auth]
+      operationId: googleLogin
+      summary: Start Google sign-in
+      description: The browser navigates here (not a fetch call).
+      security: []
+      responses:
+        '302':
+          description: Redirect to Google's consent screen
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+
+  /auth/google/callback:
+    get:
+      tags: [auth]
+      operationId: googleCallback
+      summary: Finish Google sign-in
+      description: |
+        Always redirects back to the app.
+        - Allowlisted account: sets the session cookie and redirects to `/`.
+        - Any other account: redirects to `/?auth_error=not_allowed` and creates no user record.
+        - Any other failure: redirects to `/?auth_error=<code>`; the app shows "Sign-in failed."
+      security: []
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string }, description: Set by Google on failure }
+      responses:
+        '302':
+          description: Redirect to the app
+          headers:
+            Location:
+              schema: { type: string }
+            Set-Cookie:
+              description: Session cookie, only on success
+              schema: { type: string }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: signOut
+      summary: End the session
+      description: Clears the cookie. Succeeds even if there is no session.
+      security: []
+      responses:
+        '204':
+          description: Signed out
+
+  /me:
+    get:
+      tags: [session]
+      operationId: getSession
+      summary: Current user, their couple group and their member id
+      responses:
+        '200':
+          description: The session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /groups/{groupId}/balance:
+    parameters:
+      - { $ref: '#/components/parameters/GroupId' }
+    get:
+      tags: [ledger]
+      operationId: getBalance
+      summary: Net balance per member
+      description: |
+        `netCents` is the sum of amounts the member paid minus the sum of their shares, over
+        entries that are not deleted. Positive means the member is owed money. One item per
+        group member, including zeros.
+      responses:
+        '200':
+          description: Balances
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MemberBalance' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /groups/{groupId}/expenses:
+    parameters:
+      - { $ref: '#/components/parameters/GroupId' }
+    get:
+      tags: [ledger]
+      operationId: listExpenses
+      summary: List expenses and transfers
+      description: |
+        Newest first (`occurredOn`, then `createdAt`). Deleted entries are excluded.
+        Filters combine with AND. There is no pagination: without `limit`, return everything.
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date }, description: Inclusive }
+        - { name: to, in: query, schema: { type: string, format: date }, description: Inclusive }
+        - { name: category, in: query, schema: { type: string, format: uuid }, description: Category id }
+        - { name: paid_by, in: query, schema: { type: string, format: uuid }, description: Member id }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: Matching entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Expense' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [ledger]
+      operationId: createExpense
+      summary: Create an expense or a transfer
+      description: The server sets `source` to `pwa` and `createdBy` to the signed-in user.
+      requestBody: { $ref: '#/components/requestBodies/ExpenseInput' }
+      responses:
+        '201':
+          description: Created entry with its shares
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Expense' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /expenses/{expenseId}:
+    parameters:
+      - { $ref: '#/components/parameters/ExpenseId' }
+    get:
+      tags: [ledger]
+      operationId: getExpense
+      summary: One entry
+      responses:
+        '200':
+          description: The entry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Expense' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [ledger]
+      operationId: updateExpense
+      summary: Replace an entry's editable fields
+      description: |
+        Despite being a `PATCH`, the body is a **complete** `ExpenseInput`. Shares are recomputed
+        from it, so `split: { type: default }` applies the category's current default.
+        `kind` cannot change (`422`).
+      requestBody: { $ref: '#/components/requestBodies/ExpenseInput' }
+      responses:
+        '200':
+          description: Updated entry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Expense' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [ledger]
+      operationId: deleteExpense
+      summary: Soft delete
+      description: Deleting an already deleted entry answers `404`.
+      responses:
+        '204':
+          description: Deleted
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /expenses/{expenseId}/restore:
+    parameters:
+      - { $ref: '#/components/parameters/ExpenseId' }
+    post:
+      tags: [ledger]
+      operationId: restoreExpense
+      summary: Undo a soft delete
+      description: |
+        No request body. Restoring an entry that is not deleted succeeds and changes nothing.
+        The 5-second undo window lives in the UI; the API does not enforce it.
+      responses:
+        '200':
+          description: Restored entry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Expense' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /groups/{groupId}/categories:
+    parameters:
+      - { $ref: '#/components/parameters/GroupId' }
+    get:
+      tags: [categories]
+      operationId: listCategories
+      summary: All categories, including archived ones
+      description: In creation order.
+      responses:
+        '200':
+          description: Categories
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [categories]
+      operationId: createCategory
+      summary: Create a category
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryInput' }
+      responses:
+        '201':
+          description: Created category
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /groups/{groupId}/categories/{categoryId}:
+    parameters:
+      - { $ref: '#/components/parameters/GroupId' }
+      - { $ref: '#/components/parameters/CategoryId' }
+    patch:
+      tags: [categories]
+      operationId: updateCategory
+      summary: Rename, change the default split, archive or restore
+      description: |
+        Partial update: omitted fields stay as they are. Categories are never deleted, only
+        archived. Past expenses keep their shares.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryPatch' }
+      responses:
+        '200':
+          description: Updated category
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: splitsy_session
+
+  parameters:
+    GroupId:
+      { name: groupId, in: path, required: true, schema: { type: string, format: uuid } }
+    ExpenseId:
+      { name: expenseId, in: path, required: true, schema: { type: string, format: uuid } }
+    CategoryId:
+      { name: categoryId, in: path, required: true, schema: { type: string, format: uuid } }
+
+  requestBodies:
+    ExpenseInput:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ExpenseInput' }
+          examples:
+            defaultSplit:
+              summary: Expense with the category default
+              value:
+                kind: expense
+                amountCents: 5000
+                description: Weekly groceries
+                categoryId: 6f1c2f0e-0000-4000-8000-000000000001
+                paidBy: 6f1c2f0e-0000-4000-8000-00000000000a
+                occurredOn: '2026-12-08'
+                split: { type: default }
+            transfer:
+              summary: Transfer between partners
+              value:
+                kind: transfer
+                amountCents: 2000
+                description: ''
+                paidBy: 6f1c2f0e-0000-4000-8000-00000000000b
+                to: 6f1c2f0e-0000-4000-8000-00000000000a
+                occurredOn: '2026-12-08'
+
+  responses:
+    Unauthorized:
+      description: No valid session
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Not found, or not in the caller's group
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationError:
+      description: Invalid input; nothing is stored
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ValidationError' }
+
+  schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string }
+
+    ValidationError:
+      type: object
+      required: [detail]
+      description: FastAPI's list form, or a single string for business rules.
+      properties:
+        detail:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: object
+                required: [msg]
+                properties:
+                  msg: { type: string }
+                  type: { type: string }
+                  loc:
+                    type: array
+                    items:
+                      type: [string, integer]
+
+    AmountCents:
+      type: integer
+      minimum: 1
+      maximum: 999999999999
+      description: Integer cents. The maximum is what fits in numeric(12,2).
+
+    Percents:
+      type: object
+      description: |
+        memberId to whole percent. Keys must be members of the group, a missing member counts
+        as 0, and the values must add up to exactly 100.
+      additionalProperties: { type: integer, minimum: 0, maximum: 100 }
+
+    Shares:
+      type: object
+      description: memberId to share in integer cents. The values add up to the amount.
+      additionalProperties: { type: integer, minimum: 0 }
+
+    User:
+      type: object
+      required: [id, email, name]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        name: { type: string }
+
+    Member:
+      type: object
+      required: [id, userId, displayName]
+      properties:
+        id: { type: string, format: uuid }
+        userId:
+          type: [string, 'null']
+          format: uuid
+          description: null for non-user members of later trip groups
+        displayName: { type: string }
+
+    Group:
+      type: object
+      required: [id, name, members]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        members:
+          type: array
+          description: Exactly two in v1
+          items: { $ref: '#/components/schemas/Member' }
+
+    Session:
+      type: object
+      required: [user, group, memberId]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        group: { $ref: '#/components/schemas/Group' }
+        memberId:
+          type: string
+          format: uuid
+          description: The signed-in user's member id in the group
+
+    MemberBalance:
+      type: object
+      required: [memberId, netCents]
+      properties:
+        memberId: { type: string, format: uuid }
+        netCents: { type: integer }
+
+    Category:
+      type: object
+      required: [id, groupId, name, defaultSplit, archived]
+      properties:
+        id: { type: string, format: uuid }
+        groupId: { type: string, format: uuid }
+        name: { type: string }
+        defaultSplit: { $ref: '#/components/schemas/Percents' }
+        archived: { type: boolean }
+
+    CategoryInput:
+      type: object
+      required: [name, defaultSplit]
+      properties:
+        name: { type: string, minLength: 1, description: Trimmed; must not be blank }
+        defaultSplit: { $ref: '#/components/schemas/Percents' }
+
+    CategoryPatch:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, description: Trimmed; must not be blank }
+        defaultSplit: { $ref: '#/components/schemas/Percents' }
+        archived: { type: boolean }
+
+    Expense:
+      type: object
+      description: An expense or a transfer.
+      required:
+        - id
+        - groupId
+        - kind
+        - amountCents
+        - description
+        - categoryId
+        - paidBy
+        - occurredOn
+        - splitOverridden
+        - source
+        - shares
+        - createdBy
+        - createdAt
+        - updatedAt
+      properties:
+        id: { type: string, format: uuid }
+        groupId: { type: string, format: uuid }
+        kind: { type: string, enum: [expense, transfer] }
+        amountCents: { $ref: '#/components/schemas/AmountCents' }
+        description: { type: string }
+        categoryId:
+          type: [string, 'null']
+          format: uuid
+          description: null for transfers
+        paidBy: { type: string, format: uuid, description: Member id; the sender for a transfer }
+        occurredOn: { type: string, format: date }
+        splitOverridden: { type: boolean, description: true when saved with a percent split }
+        source: { type: string, enum: [pwa, wallet, mcp] }
+        shares: { $ref: '#/components/schemas/Shares' }
+        createdBy: { type: string, format: uuid, description: User id }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SplitChoice:
+      oneOf:
+        - $ref: '#/components/schemas/DefaultSplit'
+        - $ref: '#/components/schemas/PercentSplit'
+      discriminator:
+        propertyName: type
+        mapping:
+          default: '#/components/schemas/DefaultSplit'
+          percent: '#/components/schemas/PercentSplit'
+
+    DefaultSplit:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, const: default }
+
+    PercentSplit:
+      type: object
+      required: [type, percents]
+      properties:
+        type: { type: string, const: percent }
+        percents: { $ref: '#/components/schemas/Percents' }
+
+    ExpenseInput:
+      oneOf:
+        - $ref: '#/components/schemas/NewExpense'
+        - $ref: '#/components/schemas/NewTransfer'
+      discriminator:
+        propertyName: kind
+        mapping:
+          expense: '#/components/schemas/NewExpense'
+          transfer: '#/components/schemas/NewTransfer'
+
+    NewExpense:
+      type: object
+      required: [kind, amountCents, description, categoryId, paidBy, occurredOn, split]
+      properties:
+        kind: { type: string, const: expense }
+        amountCents: { $ref: '#/components/schemas/AmountCents' }
+        description: { type: string, minLength: 1, description: Trimmed; must not be blank }
+        categoryId:
+          type: string
+          format: uuid
+          description: A category of the group. Archived ones are accepted, so old entries stay editable.
+        paidBy: { type: string, format: uuid, description: Member id }
+        occurredOn: { type: string, format: date }
+        split: { $ref: '#/components/schemas/SplitChoice' }
+
+    NewTransfer:
+      type: object
+      required: [kind, amountCents, description, paidBy, to, occurredOn]
+      properties:
+        kind: { type: string, const: transfer }
+        amountCents: { $ref: '#/components/schemas/AmountCents' }
+        description:
+          type: string
+          description: Optional note. Sent as an empty string when blank; stored as "Transfer".
+        paidBy: { type: string, format: uuid, description: Sender (member id) }
+        to: { type: string, format: uuid, description: Receiver; the other member }
+        occurredOn: { type: string, format: date }
