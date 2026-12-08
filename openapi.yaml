@@ -15,10 +15,10 @@ info:
     - Responses that have no body must be `204`: the client parses JSON on any other success status.
 
     ## Authentication
-    Google sign-in for an allowlist of two emails, then a session cookie (`HttpOnly`, `Secure`,
-    `SameSite=Lax`) valid for at least 30 days. Every endpoint needs the cookie except the three
-    under `/auth`. Without a valid session the API answers `401`, and the app returns to the
-    sign-in screen.
+    Email and password. Only the two partners have accounts and there is no sign-up. Passwords are
+    stored hashed. `POST /auth/login` returns an opaque bearer token, valid for 30 days, that the
+    client sends as `Authorization: Bearer <token>`. Every endpoint needs it except the two under
+    `/auth`. Without a valid token the API answers `401`, and the app returns to the sign-in screen.
 
     Either partner may read, edit, delete and restore any entry of their group.
     A group, expense or category outside the caller's group answers `404`.
@@ -40,7 +40,7 @@ servers:
     description: Local FastAPI server, no prefix
 
 security:
-  - sessionCookie: []
+  - bearerAuth: []
 
 tags:
   - name: auth
@@ -49,51 +49,35 @@ tags:
   - name: categories
 
 paths:
-  /auth/google/login:
-    get:
+  /auth/login:
+    post:
       tags: [auth]
-      operationId: googleLogin
-      summary: Start Google sign-in
-      description: The browser navigates here (not a fetch call).
-      security: []
-      responses:
-        '302':
-          description: Redirect to Google's consent screen
-          headers:
-            Location:
-              schema: { type: string, format: uri }
-
-  /auth/google/callback:
-    get:
-      tags: [auth]
-      operationId: googleCallback
-      summary: Finish Google sign-in
+      operationId: signIn
+      summary: Sign in with email and password
       description: |
-        Always redirects back to the app.
-        - Allowlisted account: sets the session cookie and redirects to `/`.
-        - Any other account: redirects to `/?auth_error=not_allowed` and creates no user record.
-        - Any other failure: redirects to `/?auth_error=<code>`; the app shows "Sign-in failed."
+        The email is matched ignoring case and surrounding spaces. An unknown email and a wrong
+        password give the same answer.
       security: []
-      parameters:
-        - { name: code, in: query, schema: { type: string } }
-        - { name: state, in: query, schema: { type: string } }
-        - { name: error, in: query, schema: { type: string }, description: Set by Google on failure }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
       responses:
-        '302':
-          description: Redirect to the app
-          headers:
-            Location:
-              schema: { type: string }
-            Set-Cookie:
-              description: Session cookie, only on success
-              schema: { type: string }
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
 
   /auth/logout:
     post:
       tags: [auth]
       operationId: signOut
       summary: End the session
-      description: Clears the cookie. Succeeds even if there is no session.
+      description: Revokes the bearer token, if one is sent. Succeeds without a valid token too.
       security: []
       responses:
         '204':
@@ -305,10 +289,9 @@ paths:
 
 components:
   securitySchemes:
-    sessionCookie:
-      type: apiKey
-      in: cookie
-      name: splitsy_session
+    bearerAuth:
+      type: http
+      scheme: bearer
 
   parameters:
     GroupId:
@@ -347,7 +330,7 @@ components:
 
   responses:
     Unauthorized:
-      description: No valid session
+      description: No valid token, or wrong credentials
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -406,6 +389,21 @@ components:
       type: object
       description: memberId to share in integer cents. The values add up to the amount.
       additionalProperties: { type: integer, minimum: 0 }
+
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, minLength: 1, maxLength: 254 }
+        password: { type: string, minLength: 1, maxLength: 128 }
+
+    LoginResult:
+      type: object
+      required: [accessToken, tokenType, session]
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, const: bearer }
+        session: { $ref: '#/components/schemas/Session' }
 
     User:
       type: object

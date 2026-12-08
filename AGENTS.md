@@ -22,5 +22,5 @@ Regularly commit code to git.
 
 Run the tests before committing:
 
-- Backend (in `backend/`): `uv run pytest`
+- Backend (in `backend/`): `uv run python -m pytest` (not `uv run pytest`: Windows Application Control blocks that launcher)
 - Frontend (in `web/`): `npm test` and `npm run typecheck`
