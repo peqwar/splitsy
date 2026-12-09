@@ -12,26 +12,44 @@ import type {
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
-/** Real implementation: talks to the FastAPI backend with the session cookie. */
+export const TOKEN_STORAGE_KEY = 'splitsy.token';
+
+type TokenStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+interface LoginResult {
+  accessToken: string;
+  session: Session;
+}
+
+/** Real implementation: talks to the FastAPI backend with a bearer token. */
 export function createHttpBackend(
   baseUrl: string,
   fetchImpl: typeof fetch = (...args) => fetch(...args),
+  storage: TokenStore = window.localStorage,
 ): Backend {
   const base = baseUrl.replace(/\/$/, '');
 
   async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const token = storage.getItem(TOKEN_STORAGE_KEY);
+    if (token) headers.Authorization = `Bearer ${token}`;
+
     let res: Response;
     try {
       res = await fetchImpl(`${base}${path}`, {
         method,
-        credentials: 'include',
-        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
       throw new BackendError(0, "Can't reach the server. Check your connection.");
     }
-    if (!res.ok) throw new BackendError(res.status, await errorMessage(res));
+    if (!res.ok) {
+      // The token is expired or revoked: forget it.
+      if (res.status === 401) storage.removeItem(TOKEN_STORAGE_KEY);
+      throw new BackendError(res.status, await errorMessage(res));
+    }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   }
@@ -48,12 +66,16 @@ export function createHttpBackend(
       }
     },
 
-    signIn() {
-      window.location.assign(`${base}/auth/google/login`);
-      return new Promise<Session>(() => {});
+    async signIn(email, password) {
+      const result = await request<LoginResult>('POST', '/auth/login', { email, password });
+      storage.setItem(TOKEN_STORAGE_KEY, result.accessToken);
+      return result.session;
     },
 
-    signOut: () => request<void>('POST', '/auth/logout'),
+    async signOut() {
+      await request<void>('POST', '/auth/logout');
+      storage.removeItem(TOKEN_STORAGE_KEY);
+    },
 
     getBalance: (groupId) => request<MemberBalance[]>('GET', `/groups/${enc(groupId)}/balance`),
 

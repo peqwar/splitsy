@@ -26,6 +26,8 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
+        // The API (and its /api/docs) is not a page of the app.
+        navigateFallbackDenylist: [/^\/api\//],
         // Read-only offline Home: cache API GETs, prefer the network when online.
         runtimeCaching: [
           {

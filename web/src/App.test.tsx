@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { AppProviders, createQueryClient } from './AppProviders';
 import type { Backend } from './services';
@@ -39,6 +39,22 @@ const groceries = (overrides: Partial<Extract<ExpenseInput, { kind: 'expense' }>
 const expectBalance = (text: string) =>
   waitFor(() => expect(screen.getByTestId('balance')).toHaveTextContent(text));
 
+describe('navigation', () => {
+  it('opens every page at the top, so Home shows the balance', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo');
+    const { backend, user } = setup();
+    renderApp(backend, '/settings');
+    await screen.findByRole('button', { name: 'Sign out' });
+    scrollTo.mockClear();
+
+    await user.click(screen.getByRole('link', { name: 'Home' }));
+
+    await expectBalance("You're even");
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    scrollTo.mockRestore();
+  });
+});
+
 describe('sign-in (US1)', () => {
   it('denies a non-allowlisted account and lets an allowlisted one in', async () => {
     const { backend, user } = setup(null);
@@ -49,6 +65,19 @@ describe('sign-in (US1)', () => {
 
     await user.click(screen.getByRole('button', { name: /Continue as Alex/ }));
     await expectBalance("You're even");
+  });
+
+  it('signs in with email and password when the backend has no demo accounts', async () => {
+    const { backend, user } = setup(null);
+    const signIn = vi.fn(backend.signIn);
+    renderApp({ ...backend, demoAccounts: undefined, signIn });
+
+    await user.type(await screen.findByLabelText('Email'), 'alex@example.com');
+    await user.type(screen.getByLabelText('Password'), 'secret');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await expectBalance("You're even");
+    expect(signIn).toHaveBeenCalledWith('alex@example.com', 'secret');
   });
 
   it('signs out back to the sign-in screen', async () => {
@@ -141,6 +170,7 @@ describe('split override (US4)', () => {
     await user.clear(mine);
     await user.type(mine, '60');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByTestId('split-summary')).toHaveTextContent("Percentages don't add up to 100");
 
     const partner = screen.getByLabelText('Sam %');
     await user.clear(partner);

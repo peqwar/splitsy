@@ -117,7 +117,7 @@ export interface CategoryPatch {
   archived?: boolean;
 }
 
-/** Accounts offered on the sign-in screen by the mock (stand-ins for Google accounts). */
+/** Accounts offered on the sign-in screen by the mock (no password needed). */
 export interface DemoAccount {
   email: string;
   name: string;

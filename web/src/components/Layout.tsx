@@ -1,5 +1,5 @@
-import { NavLink } from 'react-router';
-import type { ReactNode } from 'react';
+import { NavLink, useLocation } from 'react-router';
+import { useLayoutEffect, type ReactNode } from 'react';
 
 const tabs = [
   { to: '/', label: 'Home', end: true },
@@ -8,6 +8,13 @@ const tabs = [
 ];
 
 export function Layout({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  // The browser keeps the scroll position across routes; every page should open at the top.
+  useLayoutEffect(() => {
+    // Braces matter: scrollTo returns a Promise in some browsers, and React would call it as cleanup.
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
   return (
     <div className="mx-auto min-h-dvh max-w-md bg-slate-50 pb-24">
       <main className="px-4 pt-6">{children}</main>

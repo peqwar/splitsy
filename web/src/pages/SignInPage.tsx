@@ -1,23 +1,16 @@
-import { useLocation, useNavigate } from 'react-router';
+import { useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router';
 import { ErrorText } from '../components/Layout';
 import { useBackend } from '../services/context';
 import { useSignIn } from '../services/queries';
 
-const AUTH_ERRORS: Record<string, string> = {
-  not_allowed: "This Google account isn't allowed to use Splitsy.",
-};
-
 export function SignInPage() {
   const backend = useBackend();
   const signIn = useSignIn();
-  const location = useLocation();
   const navigate = useNavigate();
   // Whatever URL the user was on (a deep link, or Settings after signing out), start on Home.
-  const signInTo = (email?: string) =>
-    signIn.mutate(email, { onSuccess: () => navigate('/', { replace: true }) });
-  // The real backend redirects back with ?auth_error=... when Google sign-in is refused.
-  const authError = new URLSearchParams(location.search).get('auth_error');
-  const error = signIn.error?.message ?? (authError ? (AUTH_ERRORS[authError] ?? 'Sign-in failed.') : null);
+  const signInTo = (email: string, password?: string) =>
+    signIn.mutate({ email, password }, { onSuccess: () => navigate('/', { replace: true }) });
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 px-6">
@@ -27,12 +20,12 @@ export function SignInPage() {
         <p className="mt-1 text-slate-500">Shared expenses and a live balance for two.</p>
       </div>
 
-      {error && <ErrorText>{error}</ErrorText>}
+      {signIn.error && <ErrorText>{signIn.error.message}</ErrorText>}
 
       {backend.demoAccounts ? (
         <div className="space-y-3">
           <p className="text-center text-sm text-slate-500">
-            Demo mode: Google sign-in is simulated. Pick an account.
+            Demo mode: sign-in is simulated. Pick an account.
           </p>
           {backend.demoAccounts.map((account) => (
             <button
@@ -51,15 +44,60 @@ export function SignInPage() {
           ))}
         </div>
       ) : (
-        <button
-          type="button"
-          disabled={signIn.isPending}
-          onClick={() => signInTo()}
-          className="w-full rounded-xl bg-teal-700 px-4 py-3 font-semibold text-white disabled:opacity-60"
-        >
-          Sign in with Google
-        </button>
+        <PasswordForm pending={signIn.isPending} onSubmit={signInTo} />
       )}
     </div>
   );
 }
+
+function PasswordForm({
+  pending,
+  onSubmit,
+}: {
+  pending: boolean;
+  onSubmit: (email: string, password: string) => void;
+}) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    onSubmit(email, password);
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-3">
+      <label className="block text-sm text-slate-600">
+        Email
+        <input
+          type="email"
+          autoComplete="username"
+          required
+          className={field}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </label>
+      <label className="block text-sm text-slate-600">
+        Password
+        <input
+          type="password"
+          autoComplete="current-password"
+          required
+          className={field}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={pending}
+        className="w-full rounded-xl bg-teal-700 px-4 py-3 font-semibold text-white disabled:opacity-60"
+      >
+        Sign in
+      </button>
+    </form>
+  );
+}
+
+const field = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900';

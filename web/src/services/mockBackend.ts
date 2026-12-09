@@ -65,10 +65,10 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
   function startSession(email: string): Session {
     const normalized = email.trim().toLowerCase();
     if (!state.allowlist.includes(normalized)) {
-      throw new BackendError(403, "This Google account isn't allowed to use Splitsy.");
+      throw new BackendError(403, "This account isn't allowed to use Splitsy.");
     }
     const user = state.users.find((u) => u.email === normalized);
-    if (!user) throw new BackendError(403, "This Google account isn't allowed to use Splitsy.");
+    if (!user) throw new BackendError(403, "This account isn't allowed to use Splitsy.");
     const expiresAt = new Date(now().getTime() + SESSION_DAYS * 24 * 60 * 60 * 1000);
     state.session = { userId: user.id, expiresAt: expiresAt.toISOString() };
     return currentSession()!;
@@ -167,11 +167,7 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
 
     getSession: () => call(() => currentSession()),
 
-    signIn: (email) =>
-      call(() => {
-        if (!email) throw new BackendError(400, 'Pick an account to sign in with.');
-        return startSession(email);
-      }),
+    signIn: (email) => call(() => startSession(email)),
 
     signOut: () =>
       call(() => {

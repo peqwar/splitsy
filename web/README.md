@@ -1,7 +1,7 @@
 # Splitsy web (PWA)
 
 React + Vite + TypeScript frontend for the shared expenses tracker described in [`_docs/plan.md`](../_docs/plan.md).
-It runs today with **no backend**: every server call goes through one services layer, which has a mock implementation.
+It runs by default with **no backend**: every server call goes through one services layer, which has a mock implementation.
 
 ## Run it
 
@@ -33,15 +33,15 @@ which get the `Backend` from React context.
 | File | Role |
 |---|---|
 | `services/backend.ts` | The contract, with the HTTP endpoint of each method |
-| `services/httpBackend.ts` | Real implementation for FastAPI (session cookie, JSON in camelCase, money in integer cents) |
+| `services/httpBackend.ts` | Real implementation for FastAPI (bearer token, JSON in camelCase, money in integer cents) |
 | `services/mockBackend.ts` + `mockSeed.ts` | In-browser fake with the same rules as the API: allowlist, 401 without session, 422 validation, materialized shares, soft delete |
 | `services/index.ts` | Picks the implementation from `VITE_BACKEND` (`mock` or `http`) |
 
-The interface adds four endpoints that the plan's API table doesn't list yet: `POST /auth/logout`,
+The full contract is [`openapi.yaml`](../openapi.yaml). It adds five endpoints that the plan's API table doesn't list:
+`POST /auth/login`, `POST /auth/logout`,
 `GET /expenses/{id}`, `POST /expenses/{id}/restore` (undo of a delete) and `PATCH /groups/{id}/categories/{categoryId}`.
 `GET /me` is expected to return the user, their default group with its members, and their member id.
-After Google sign-in, the API's callback should redirect to `/` so the app opens on Home (the mock does the same),
-or to `/?auth_error=not_allowed` when the account isn't on the allowlist.
+With the real backend, sign-in is an email and password form. The token is kept in `localStorage`.
 
 ## Money and splits
 

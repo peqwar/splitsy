@@ -103,7 +103,8 @@ export function useSignIn() {
   const backend = useBackend();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (email?: string) => backend.signIn(email),
+    mutationFn: ({ email, password }: { email: string; password?: string }) =>
+      backend.signIn(email, password),
     onSuccess: (session) => qc.setQueryData(queryKeys.session, session),
   });
 }

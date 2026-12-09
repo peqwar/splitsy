@@ -34,11 +34,11 @@ function ExpenseRow({ expense, category }: { expense: Expense; category?: Catego
         <p className="truncate font-medium text-slate-900">
           {isTransfer ? `⇄ ${nameOf(expense.paidBy)} → ${nameOf(receiver)}` : expense.description}
         </p>
-        <p className="truncate text-xs text-slate-500">
+        <p className="text-xs text-slate-500">
           {formatDay(expense.occurredOn)} ·{' '}
           {isTransfer ? 'Transfer' : `${category?.name ?? 'No category'} · paid by ${nameOf(expense.paidBy)}`}
           {expense.splitOverridden && (
-            <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800">
+            <span className="ml-1 inline-block whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800">
               custom split
             </span>
           )}

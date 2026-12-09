@@ -275,9 +275,9 @@ Positive = is owed money; negative = owes. With two members, one number tells th
 ```
 
 - **VPS:** Hetzner or DigitalOcean, about 2–4 GB RAM, running **Coolify**
-- **Services in Coolify:** `api` (Docker), `web` (static build), `postgres` (with daily backups to object storage), and later `wallet-sync` (cron) and `mcp`
+- **Services in Coolify:** `app` (one Docker image: FastAPI serving the API and the built PWA), `postgres` (with daily backups to object storage), and later `wallet-sync` (cron) and `mcp`
 - **Domain:** e.g. `gastos.yourdomain.com`, TLS via Coolify/Let's Encrypt
-- **Repo:** a monorepo with `/api`, `/web`, `/infra`
+- **Repo:** a monorepo with `/backend`, `/web` and a `Dockerfile` at the root
 - **CI:** GitHub Actions running tests and lint; Coolify deploys on push to `main`
 - **Migrations:** Alembic
 
