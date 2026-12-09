@@ -3,29 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Splitsy: docker compose architecture</title>
-<meta name="claude:search" content="Interactive architecture diagram of a three-service docker compose stack: a static web frontend, a FastAPI api and a Postgres database with a persistent data volume and an object-storage backup. Click a box to see its compose settings, or pick a scenario (startup, sign-in, add expense, backup, down vs down -v) and step through it while a packet animates along the connections. Also known as a system or deployment diagram.">
+<title>Splitsy: how the app is put together</title>
+<meta name="claude:search" content="A beginner-friendly interactive diagram of how a small web app is put together: a browser, a front desk (web server), a brain (API), a database with a disk shelf, secret settings and backups, all started together with Docker Compose. Pick a story such as adding an expense or signing in and watch a dot travel between the parts; click any box for a plain-language explanation and an analogy. Includes a short glossary of common software terms.">
 <style>
   :root {
-    --bg: #ffffff; --fg: #1f2937; --muted: #6b7280; --card: #f8fafc; --line: #cbd5e1;
+    --bg: #ffffff; --fg: #1f2937; --muted: #5b6472; --card: #f8fafc; --line: #cbd5e1;
     --accent: #0d9488; --accent-bg: #ccfbf1; --warn: #b45309; --warn-bg: #fef3c7; --code: #f1f5f9;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0f172a; --fg: #e5e7eb; --muted: #94a3b8; --card: #1e293b; --line: #475569;
+      --bg: #0f172a; --fg: #e5e7eb; --muted: #a3b0c2; --card: #1e293b; --line: #475569;
       --accent: #2dd4bf; --accent-bg: #134e4a; --warn: #fbbf24; --warn-bg: #451a03; --code: #1e293b;
     }
   }
   * { box-sizing: border-box; }
   body { margin: 0; padding: 20px; background: var(--bg); color: var(--fg);
-         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+         font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 1040px; margin: 0 auto; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 16px; }
-  .note { font-size: 13px; color: var(--muted); }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  h2 { font-size: 17px; margin: 0 0 6px; }
+  .lead { margin: 0 0 14px; }
+  .how { margin: 0 0 16px; padding: 10px 14px 10px 32px; background: var(--card); border: 1px solid var(--line);
+         border-radius: 10px; }
+  .how li { margin: 2px 0; }
+  .note { font-size: 14px; color: var(--muted); }
   .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  button { font: inherit; font-size: 14px; color: var(--fg); background: var(--card); border: 1px solid var(--line);
-           border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button { font: inherit; font-size: 15px; color: var(--fg); background: var(--card); border: 1px solid var(--line);
+           border-radius: 8px; padding: 7px 13px; cursor: pointer; }
   button:hover { border-color: var(--accent); }
   button[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); font-weight: 600; }
   button:disabled { opacity: .45; cursor: default; }
@@ -33,52 +37,67 @@
   svg { width: 100%; height: auto; display: block; color: var(--fg); }
   svg text { fill: currentColor; font-family: inherit; }
   .node rect { fill: var(--card); stroke: currentColor; stroke-width: 1.5; transition: fill .25s, stroke .25s, opacity .25s; }
-  .node { cursor: pointer; }
-  .node:hover rect { stroke: var(--accent); }
-  .node .t { font-size: 14px; font-weight: 600; }
-  .node .s { font-size: 11px; fill: var(--muted); }
-  .node.on rect { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 2.5; }
+  .node { cursor: pointer; outline: none; }
+  .node:hover rect, .node:focus-visible rect { stroke: var(--accent); stroke-width: 2.5; }
+  .node .t { font-size: 15px; font-weight: 700; }
+  .node .s { font-size: 11.5px; fill: var(--muted); }
+  .node .e { font-size: 17px; }
+  .node.on rect { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 3; }
   .node.sel rect { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 5 3; }
-  .node.gone rect { fill: var(--warn-bg); stroke: var(--warn); opacity: .55; stroke-dasharray: 4 4; }
+  .node.gone rect { fill: var(--warn-bg); stroke: var(--warn); opacity: .6; stroke-dasharray: 4 4; }
   .edge { fill: none; stroke: var(--line); stroke-width: 2; transition: stroke .25s; }
-  .edge.hot { stroke: var(--accent); stroke-width: 3; }
-  .lbl { font-size: 11px; fill: var(--muted); }
+  .edge.hot { stroke: var(--accent); stroke-width: 3.5; }
+  .lbl { font-size: 12px; fill: var(--muted); }
   .boundary { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 7 5; }
   .packet { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
-  figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
-  .player { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 14px 0; padding: 12px;
-            border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+  .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 6px;
+              border: 2px solid var(--line); }
+  .legend i.dot { border-radius: 50%; background: var(--accent); border-color: var(--bg); box-shadow: 0 0 0 1px var(--accent); }
+  .legend i.busy { background: var(--accent-bg); border-color: var(--accent); }
+  .legend i.off { background: var(--warn-bg); border: 2px dashed var(--warn); }
+  .player { display: grid; gap: 10px; margin: 14px 0; padding: 12px 14px; border: 1px solid var(--line);
+            border-radius: 10px; background: var(--card); }
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .caption { min-height: 3.2em; font-size: 15px; }
-  .caption b { color: var(--accent); }
+  .caption { min-height: 3.4em; font-size: 17px; }
+  .caption b.n { color: var(--accent); }
+  code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); padding: 1px 5px; border-radius: 4px; }
   ol.steps { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
-  ol.steps li button { width: 30px; height: 30px; padding: 0; border-radius: 50%; font-size: 13px; }
+  ol.steps li button { width: 32px; height: 32px; padding: 0; border-radius: 50%; font-size: 14px; }
   ol.steps li button[aria-current="step"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
-  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
   @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } body { padding: 12px; } }
   .panel { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
-  .panel h2 { font-size: 16px; margin: 0 0 6px; }
-  .panel ul { margin: 6px 0 0; padding-left: 20px; }
-  .panel li { margin: 2px 0; }
-  pre { margin: 0; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code);
+  .panel p { margin: 4px 0 8px; }
+  .analogy { background: var(--accent-bg); border-radius: 8px; padding: 8px 10px; }
+  details { margin: 8px 0 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  details ul { margin: 6px 0 0; padding-left: 20px; }
+  dl { margin: 8px 0 0; }
+  dt { font-weight: 700; margin-top: 8px; }
+  dd { margin: 0 0 0 0; color: var(--fg); }
+  pre { margin: 8px 0 0; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code);
         border-radius: 8px; padding: 10px 0; overflow-x: auto; }
   pre span { display: block; padding: 0 12px; border-left: 3px solid transparent; white-space: pre; }
   pre span.hl { background: var(--accent-bg); border-left-color: var(--accent); }
-  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-  .row h2 { margin: 0; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Splitsy on docker compose</h1>
-  <p class="sub">Target deployment from <code>_docs/plan.md</code>: three services, one persistent volume. Not in the repo yet.
-    Click a box for its details, or run a scenario.</p>
+  <h1>How Splitsy is put together</h1>
+  <p class="lead">Splitsy is an app where two partners log shared expenses and see who owes whom. Behind the screen there are
+    a few small programs that each do one job. This page shows who they are and how they talk to each other.</p>
+  <ol class="how">
+    <li><b>Pick a story</b> below, such as “What happens when I add an expense?”.</li>
+    <li><b>Watch the dot</b>: it is a message travelling between the parts. The caption says what is going on.</li>
+    <li><b>Click any box</b> to learn what it is. Stuck on a word? See the glossary at the bottom.</li>
+  </ol>
 
-  <div class="bar" id="scenarios" role="group" aria-label="Scenarios"></div>
+  <div class="bar" id="scenarios" role="group" aria-label="Stories"></div>
 
   <figure>
     <svg id="diagram" viewBox="0 0 960 420" role="img"
-         aria-label="Browser talks to web, which proxies /api to api, which talks to Postgres db. The db stores data in the pgdata volume, which is backed up to object storage. api reads .env and calls Google OAuth.">
+         aria-label="Your browser talks to the front desk (web), which passes requests to the brain (api). The brain saves data in the database, which keeps it on a disk shelf that is copied daily to cloud storage. The brain also reads secret settings and asks Google who you are.">
       <defs>
         <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0 0 L10 5 L0 10 z" fill="currentColor" opacity=".55"/>
@@ -86,94 +105,130 @@
       </defs>
 
       <rect class="boundary" x="170" y="28" width="640" height="368" rx="14"/>
-      <text class="lbl" x="184" y="48">docker compose · network splitsy_default</text>
+      <text class="lbl" x="184" y="48">Docker Compose: one “building” that holds all the parts and starts them together</text>
 
-      <!-- edges -->
+      <!-- connections -->
       <path id="p-br-web"  class="edge" d="M140 205 L200 205" marker-end="url(#arr)" marker-start="url(#arr)"/>
       <path id="p-web-api" class="edge" d="M330 205 L430 205" marker-end="url(#arr)" marker-start="url(#arr)"/>
       <path id="p-api-db"  class="edge" d="M570 205 L640 205" marker-end="url(#arr)" marker-start="url(#arr)"/>
       <path id="p-db-vol"  class="edge" d="M710 240 L710 300" marker-end="url(#arr)"/>
-      <path id="p-vol-s3"  class="edge" d="M780 325 L840 325" marker-end="url(#arr)"/>
+      <path id="p-vol-s3"  class="edge" d="M780 325 L835 325" marker-end="url(#arr)"/>
       <path id="p-br-goog" class="edge" d="M80 170 L80 100" marker-end="url(#arr)" marker-start="url(#arr)"/>
-      <path id="p-api-goog" class="edge" d="M500 170 L500 70 L140 70" marker-end="url(#arr)" marker-start="url(#arr)"/>
+      <path id="p-api-goog" class="edge" d="M500 170 L500 74 L140 74" marker-end="url(#arr)" marker-start="url(#arr)"/>
       <path id="p-env-api" class="edge" d="M500 300 L500 240" marker-end="url(#arr)" stroke-dasharray="4 4"/>
 
-      <text class="lbl" x="170" y="198" text-anchor="middle" dx="0">:8080</text>
-      <text class="lbl" x="380" y="198" text-anchor="middle">/api proxy</text>
-      <text class="lbl" x="605" y="198" text-anchor="middle">SQL :5432</text>
-      <text class="lbl" x="718" y="274">files</text>
-      <text class="lbl" x="810" y="318" text-anchor="middle">dump</text>
-      <text class="lbl" x="88" y="140">redirect</text>
-      <text class="lbl" x="330" y="64" text-anchor="middle">OAuth code → email</text>
-      <text class="lbl" x="508" y="268">env_file</text>
+      <text class="lbl" x="170" y="181" text-anchor="middle">public</text>
+      <text class="lbl" x="170" y="195" text-anchor="middle">door</text>
+      <text class="lbl" x="380" y="181" text-anchor="middle">forwards</text>
+      <text class="lbl" x="380" y="195" text-anchor="middle">requests</text>
+      <text class="lbl" x="605" y="181" text-anchor="middle">saves &amp;</text>
+      <text class="lbl" x="605" y="195" text-anchor="middle">reads data</text>
+      <text class="lbl" x="722" y="275">writes to disk</text>
+      <text class="lbl" x="808" y="301" text-anchor="middle">daily</text>
+      <text class="lbl" x="808" y="315" text-anchor="middle">copy</text>
+      <text class="lbl" x="90" y="140">proves who you are</text>
+      <text class="lbl" x="320" y="66" text-anchor="middle">“who is this person?”</text>
+      <text class="lbl" x="510" y="272">reads settings</text>
 
-      <!-- nodes -->
-      <g class="node" id="n-browser" tabindex="0" role="button" aria-label="Browser">
+      <!-- boxes -->
+      <g class="node" id="n-browser" tabindex="0" role="button" aria-label="Your browser">
         <rect x="20" y="170" width="120" height="70" rx="10"/>
-        <text class="t" x="80" y="201" text-anchor="middle">Browser</text>
-        <text class="s" x="80" y="219" text-anchor="middle">PWA, cookie</text>
+        <text class="t" x="80" y="200" text-anchor="middle">Your browser</text>
+        <text class="s" x="80" y="219" text-anchor="middle">what you see</text>
       </g>
-      <g class="node" id="n-google" tabindex="0" role="button" aria-label="Google OAuth">
+      <g class="node" id="n-google" tabindex="0" role="button" aria-label="Google">
         <rect x="20" y="40" width="120" height="60" rx="10"/>
-        <text class="t" x="80" y="67" text-anchor="middle">Google</text>
-        <text class="s" x="80" y="85" text-anchor="middle">OAuth login</text>
+        <text class="t" x="80" y="66" text-anchor="middle">Google</text>
+        <text class="s" x="80" y="85" text-anchor="middle">sign-in check</text>
       </g>
-      <g class="node" id="n-web" tabindex="0" role="button" aria-label="web service">
+      <g class="node" id="n-web" tabindex="0" role="button" aria-label="Front desk, the web service">
         <rect x="200" y="170" width="130" height="70" rx="10"/>
-        <text class="t" x="265" y="201" text-anchor="middle">web</text>
-        <text class="s" x="265" y="219" text-anchor="middle">nginx · static PWA</text>
+        <text class="t" x="265" y="200" text-anchor="middle">Front desk</text>
+        <text class="s" x="265" y="219" text-anchor="middle">“web” · nginx</text>
       </g>
-      <g class="node" id="n-api" tabindex="0" role="button" aria-label="api service">
+      <g class="node" id="n-api" tabindex="0" role="button" aria-label="Brain, the api service">
         <rect x="430" y="170" width="140" height="70" rx="10"/>
-        <text class="t" x="500" y="201" text-anchor="middle">api</text>
-        <text class="s" x="500" y="219" text-anchor="middle">FastAPI :8000</text>
+        <text class="t" x="500" y="200" text-anchor="middle">Brain</text>
+        <text class="s" x="500" y="219" text-anchor="middle">“api” · FastAPI</text>
       </g>
-      <g class="node" id="n-db" tabindex="0" role="button" aria-label="db service">
+      <g class="node" id="n-db" tabindex="0" role="button" aria-label="Database">
         <rect x="640" y="170" width="140" height="70" rx="10"/>
-        <text class="t" x="710" y="201" text-anchor="middle">db</text>
-        <text class="s" x="710" y="219" text-anchor="middle">postgres:16</text>
+        <text class="t" x="710" y="200" text-anchor="middle">Database</text>
+        <text class="s" x="710" y="219" text-anchor="middle">“db” · Postgres</text>
       </g>
-      <g class="node" id="n-volume" tabindex="0" role="button" aria-label="pgdata volume">
+      <g class="node" id="n-volume" tabindex="0" role="button" aria-label="Disk shelf, the volume">
         <rect x="640" y="300" width="140" height="50" rx="10"/>
-        <text class="t" x="710" y="322" text-anchor="middle">pgdata</text>
-        <text class="s" x="710" y="338" text-anchor="middle">named volume</text>
+        <text class="t" x="710" y="322" text-anchor="middle">Disk shelf</text>
+        <text class="s" x="710" y="339" text-anchor="middle">“volume” · pgdata</text>
       </g>
-      <g class="node" id="n-env" tabindex="0" role="button" aria-label=".env file">
+      <g class="node" id="n-env" tabindex="0" role="button" aria-label="Secret settings, the .env file">
         <rect x="430" y="300" width="140" height="50" rx="10"/>
-        <text class="t" x="500" y="322" text-anchor="middle">.env</text>
-        <text class="s" x="500" y="338" text-anchor="middle">secrets &amp; config</text>
+        <text class="t" x="500" y="322" text-anchor="middle">Secret settings</text>
+        <text class="s" x="500" y="339" text-anchor="middle">passwords · .env</text>
       </g>
-      <g class="node" id="n-s3" tabindex="0" role="button" aria-label="Object storage backups">
-        <rect x="840" y="300" width="110" height="50" rx="10"/>
-        <text class="t" x="895" y="322" text-anchor="middle">S3 backups</text>
-        <text class="s" x="895" y="338" text-anchor="middle">daily dump</text>
+      <g class="node" id="n-s3" tabindex="0" role="button" aria-label="Backup copy in cloud storage">
+        <rect x="835" y="300" width="120" height="50" rx="10"/>
+        <text class="t" x="895" y="322" text-anchor="middle">Backup copy</text>
+        <text class="s" x="895" y="339" text-anchor="middle">cloud storage</text>
       </g>
 
-      <circle id="packet" class="packet" r="7" cx="-20" cy="-20" visibility="hidden"/>
+      <circle id="packet" class="packet" r="8" cx="-20" cy="-20" visibility="hidden"/>
     </svg>
-    <figcaption>One public entry point (web). Only api can reach db; the database port is never published.</figcaption>
+    <div class="legend" aria-hidden="true">
+      <span><i class="dot"></i>a message on the move</span>
+      <span><i class="busy"></i>busy right now</span>
+      <span><i class="off"></i>switched off</span>
+    </div>
   </figure>
 
   <div class="player" aria-live="polite">
     <div class="controls">
-      <button id="prev">◀ Prev</button>
+      <button id="prev">◀ Back</button>
       <button id="play">▶ Play</button>
       <button id="next">Next ▶</button>
       <ol class="steps" id="stepDots"></ol>
     </div>
-    <div class="caption" id="caption">Pick a scenario above to watch a request move through the stack.</div>
+    <div class="caption" id="caption">Pick a story above to see it step by step.</div>
   </div>
 
   <div class="cols">
     <section class="panel" id="detail">
-      <h2>Details</h2>
+      <h2>What is this?</h2>
       <p class="note">Click any box in the diagram.</p>
     </section>
     <section class="panel">
-      <div class="row"><h2>docker-compose.yml</h2><span class="note" id="composeNote">highlight follows your selection</span></div>
-      <pre id="compose" aria-label="Proposed docker-compose.yml"></pre>
+      <h2>The big idea</h2>
+      <p>Think of a restaurant. You (the <b>browser</b>) sit at a table. The <b>front desk</b> takes your order and hands it over.
+        The <b>brain</b> is the chef who knows the rules. The <b>database</b> is the pantry ledger that remembers everything.
+        The ledger lives on a <b>shelf</b> that stays put even if the chef goes home, and a <b>copy</b> is kept in another building.</p>
+      <p><b>Docker Compose</b> is the manager who opens all of them in the right order with one command.</p>
+      <details>
+        <summary>Peek at the real config file (optional)</summary>
+        <p class="note">This is what “one command starts everything” looks like. It follows what you click.</p>
+        <pre id="compose" aria-label="Proposed docker-compose.yml"></pre>
+      </details>
     </section>
   </div>
+
+  <section class="panel">
+    <h2>Glossary</h2>
+    <dl>
+      <dt>Server</dt><dd>A computer that waits for requests and answers them.</dd>
+      <dt>Container</dt><dd>A small sealed box holding one program and everything it needs. You can throw it away and make a new one in seconds.</dd>
+      <dt>Docker Compose</dt><dd>A recipe file that starts several containers together and connects them.</dd>
+      <dt>Service</dt><dd>One container’s job in that recipe. Here: <code>web</code>, <code>api</code> and <code>db</code>.</dd>
+      <dt>Request and response</dt><dd>Software talks in questions and answers: “save this expense” (request), “done” (response).</dd>
+      <dt>API</dt><dd>The list of things the brain is willing to do on request, such as “save an expense” or “show the balance”.</dd>
+      <dt>Proxy</dt><dd>A go-between. The front desk receives your request and forwards it to the brain, then returns the answer. You only ever talk to the front desk.</dd>
+      <dt>Port</dt><dd>A numbered door on a computer. <code>:8080</code> means “door 8080”. Only the front desk has a door open to the outside.</dd>
+      <dt>Database</dt><dd>Organised storage for data, like spreadsheets with strict rules. Splitsy uses one called PostgreSQL.</dd>
+      <dt>Volume</dt><dd>A folder kept outside the container so the data survives when the container is deleted.</dd>
+      <dt>Migration</dt><dd>A small script that updates the database layout, like adding a column to a spreadsheet, so it matches the newest version of the app.</dd>
+      <dt>Cookie</dt><dd>A small badge your browser keeps after you sign in and shows on every later request, so the app knows it is you.</dd>
+      <dt>Environment settings (.env)</dt><dd>A file of passwords and keys kept out of the code, so they are never shared by accident.</dd>
+      <dt>Backup</dt><dd>A copy of your data stored somewhere else, in case the original is lost.</dd>
+    </dl>
+  </section>
 </main>
 
 <script>
@@ -181,7 +236,6 @@
   const $ = (s) => document.querySelector(s);
   const NODES = ['browser', 'google', 'web', 'api', 'db', 'volume', 'env', 's3'];
 
-  // ---- compose file, each line tagged with the node it belongs to ----
   const COMPOSE = [
     ['services:', ''],
     ['  db:', 'db'],
@@ -222,52 +276,48 @@
     pre.appendChild(s);
   });
 
-  // ---- node details ----
+  // plain = what it is, analogy = restaurant picture, tech = for later
   const DETAILS = {
-    browser: { title: 'Browser (PWA)', items: [
-      'Loads the React PWA from web; runs with VITE_BACKEND=http against /api.',
-      'Holds only the session cookie (httpOnly). No tokens in JS.',
-      'Same origin as the API through the proxy, so no CORS setup.'] },
-    google: { title: 'Google OAuth', items: [
-      'External. Only used at sign-in.',
-      'api exchanges the one-time code for the user’s email, then checks it against the allowlist.',
-      'Not on the allowlist: redirect to /?auth_error=not_allowed.'] },
-    web: { title: 'web (nginx, static build)', items: [
-      'Multi-stage Dockerfile: node builds the Vite app, nginx serves dist/.',
-      'The only service with a published port (8080:80 in dev, 443 behind Coolify/TLS).',
-      'Proxies /api/* to api:8000 and falls back to index.html for SPA routes.',
-      'depends_on: api.'] },
-    api: { title: 'api (FastAPI)', items: [
-      'Owns all business rules: allowlist, validation (422), shares rounding, soft delete.',
-      'The only service that connects to Postgres, via db:5432 (DATABASE_URL).',
-      'Starts only after db reports healthy, runs alembic upgrade head, then uvicorn on :8000.',
-      'Not published to the host; reachable only on the compose network.'] },
-    db: { title: 'db (PostgreSQL 16)', items: [
-      'Port 5432 stays internal. Publish it only in dev if you want a SQL client.',
-      'Healthcheck pg_isready gates api startup.',
-      'Data directory is the pgdata volume, so the container itself is disposable.',
-      'Stores expenses, materialized shares, categories, members; balance = Σ paid − Σ share.'] },
-    volume: { title: 'pgdata (named volume)', items: [
-      'Mounted at /var/lib/postgresql/data in db.',
-      'docker compose down keeps it; docker compose down -v deletes it and all data.',
-      'A volume is not a backup: it dies with the host. See S3 backups.'] },
-    env: { title: '.env (not committed)', items: [
-      'DATABASE_URL, POSTGRES_PASSWORD, GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, SESSION_SECRET, ALLOWLIST.',
-      'Injected into api through env_file; db reads POSTGRES_PASSWORD through variable substitution.',
-      'In Coolify these live in the service’s environment settings instead.'] },
-    s3: { title: 'Object-storage backups', items: [
-      'Production only: a daily Postgres dump is uploaded to S3-compatible storage.',
-      'The plan asks for one tested restore before real use.',
-      'Next to it later: wallet-sync (cron) and mcp services on the same network.'] },
+    browser: { title: 'Your browser', plain: 'The app you tap on your phone or laptop. It shows the screens and sends your actions (like “save this expense”) to the front desk. It never touches the database directly.',
+      analogy: 'You, sitting at the restaurant table.',
+      tech: ['Splitsy is a PWA: a website that can be installed like an app.', 'It keeps only a session cookie after you sign in, no passwords.'] },
+    google: { title: 'Google', plain: 'Splitsy never stores passwords. Instead it asks Google “is this really the person they say they are?”. Only the two partners on an allowed list get in.',
+      analogy: 'The ID check at the door.',
+      tech: ['OAuth sign-in: Google gives the brain a one-time code, which it swaps for your verified email.', 'Not on the allowlist: you are sent back with an error.'] },
+    web: { title: 'Front desk (“web”)', plain: 'The first stop for everything. It hands out the app’s screens and forwards data requests to the brain. It is the only part with a door open to the outside world.',
+      analogy: 'The waiter: takes your order and carries it to the kitchen.',
+      tech: ['nginx serving the built React app.', 'Port 8080 → 80. It proxies /api/* to api:8000.', 'Same website address for pages and data, so no cross-site (CORS) trouble.'] },
+    api: { title: 'Brain (“api”)', plain: 'Knows all the rules: is this amount valid, how is it split, is this person allowed in. It is the only part allowed to talk to the database.',
+      analogy: 'The chef who knows the recipes and never lets customers into the pantry.',
+      tech: ['FastAPI (Python) on port 8000, reachable only inside the compose network.', 'Waits for the database to be healthy, runs migrations, then starts.', 'Money is stored as whole cents to avoid rounding errors.'] },
+    db: { title: 'Database (“db”)', plain: 'Where Splitsy remembers everything: expenses, who paid, each person’s share, categories. The brain asks it to save or look things up.',
+      analogy: 'The pantry ledger that records every item.',
+      tech: ['PostgreSQL 16 on port 5432, not open to the outside.', 'A health check (pg_isready) tells the others when it is ready.', 'Balance = everything you paid minus everything you owe.'] },
+    volume: { title: 'Disk shelf (“volume”)', plain: 'The database program can be deleted and restarted, but its data sits on this shelf, outside the container, so nothing is lost.',
+      analogy: 'The pantry shelf: staff change, the shelf and its contents stay.',
+      tech: ['Named volume pgdata mounted at /var/lib/postgresql/data.', '“docker compose down” keeps it; “down -v” deletes it with all data.', 'Not a backup: if the computer dies, the shelf dies too.'] },
+    env: { title: 'Secret settings (“.env”)', plain: 'A private file with passwords and keys: the database password, Google keys, a secret for signing cookies. Kept out of the code so it is never shared by mistake.',
+      analogy: 'A locked notebook the chef reads from, never printed on the menu.',
+      tech: ['Not committed to git.', 'api reads it through env_file; in production the host (Coolify) holds these values.'] },
+    s3: { title: 'Backup copy (cloud storage)', plain: 'Once a day a full copy of the data is saved in a completely different place. If the computer is lost, the shelf is gone, but this copy survives.',
+      analogy: 'A photocopy of the ledger stored in another building.',
+      tech: ['S3-compatible object storage, production only.', 'Test a restore at least once before relying on it.'] },
   };
   let selected = null;
   function select(id) {
     selected = id;
     NODES.forEach((n) => $('#n-' + n).classList.toggle('sel', n === id));
     const d = DETAILS[id];
-    $('#detail').innerHTML = '<h2></h2><ul></ul>';
-    $('#detail h2').textContent = d.title;
-    d.items.forEach((t) => { const li = document.createElement('li'); li.textContent = t; $('#detail ul').appendChild(li); });
+    const box = $('#detail');
+    box.innerHTML = '';
+    const h = document.createElement('h2'); h.textContent = d.title; box.appendChild(h);
+    const p = document.createElement('p'); p.textContent = d.plain; box.appendChild(p);
+    const a = document.createElement('p'); a.className = 'analogy'; a.textContent = '🍽  ' + d.analogy; box.appendChild(a);
+    const det = document.createElement('details');
+    const sm = document.createElement('summary'); sm.textContent = 'Technical details (for later)'; det.appendChild(sm);
+    const ul = document.createElement('ul');
+    d.tech.forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+    det.appendChild(ul); box.appendChild(det);
     highlightCompose(id);
   }
   function highlightCompose(id) {
@@ -279,52 +329,52 @@
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(n); } });
   });
 
-  // ---- scenarios: nodes lit, edge travelled (rev = reverse), nodes shown as removed (gone) ----
+  // nodes = lit, path = connection used, rev = travels backwards, gone = switched off
   const SCENARIOS = [
-    { id: 'start', name: 'Startup order', steps: [
-      { nodes: ['volume', 'db'], path: 'p-db-vol', rev: true, text: '<b>db</b> starts and mounts <b>pgdata</b>. First run: initdb creates the cluster. Later runs reuse the existing data.' },
-      { nodes: ['db'], text: '<b>Healthcheck</b>: <code>pg_isready</code> every 5s until it passes, so db becomes <b>service_healthy</b>.' },
-      { nodes: ['env', 'api'], path: 'p-env-api', text: '<b>api</b> starts only now (depends_on healthy) and reads <b>.env</b>: DATABASE_URL, Google client, session secret.' },
-      { nodes: ['api', 'db'], path: 'p-api-db', text: '<code>alembic upgrade head</code> applies pending migrations, then uvicorn listens on :8000.' },
-      { nodes: ['web', 'api'], path: 'p-web-api', rev: true, text: '<b>web</b> starts (depends_on api) and will proxy <code>/api/*</code> to <code>api:8000</code>.' },
-      { nodes: ['browser', 'web'], path: 'p-br-web', rev: true, text: 'Published port <b>8080:80</b>: the browser can load the app. Nothing else is exposed.' },
+    { id: 'add', name: 'What happens when I add an expense?', steps: [
+      { nodes: ['browser', 'web'], path: 'p-br-web', text: 'You type an expense (say 20.00 for groceries) and press <b>Save</b>. Your browser sends that <b>request</b> to the front desk.' },
+      { nodes: ['web', 'api'], path: 'p-web-api', text: 'The front desk doesn’t know the rules, so it <b>forwards</b> the request to the brain. (That forwarding is what “proxy” means.)' },
+      { nodes: ['api'], text: 'The brain checks it makes sense (amount above zero, split adds up to 100%) and works out <b>each person’s share</b>.' },
+      { nodes: ['api', 'db'], path: 'p-api-db', text: 'It asks the database to save the expense and the shares, <b>all or nothing</b>: either everything is saved, or nothing is.' },
+      { nodes: ['db', 'volume'], path: 'p-db-vol', text: 'The database writes it onto its <b>disk shelf</b>. This is why the data is still there after a restart.' },
+      { nodes: ['db', 'api'], path: 'p-api-db', rev: true, text: 'The database answers “saved!”.' },
+      { nodes: ['api', 'web'], path: 'p-web-api', rev: true, text: 'The brain tells the front desk “done”.' },
+      { nodes: ['web', 'browser'], path: 'p-br-web', rev: true, text: 'The answer reaches your screen, which refreshes the <b>balance</b>: who owes whom.' },
     ]},
-    { id: 'signin', name: 'Sign in', steps: [
-      { nodes: ['browser', 'web'], path: 'p-br-web', text: 'The PWA loads and asks <code>GET /api/me</code> for its session.' },
-      { nodes: ['web', 'api'], path: 'p-web-api', text: 'web proxies it to <b>api</b>. Same origin, so the cookie is sent without CORS.' },
-      { nodes: ['api', 'web'], path: 'p-web-api', rev: true, text: 'No session: <b>401</b>. The app drops back to the sign-in screen.' },
-      { nodes: ['browser', 'google'], path: 'p-br-goog', text: 'Click <b>Sign in</b>: <code>/api/auth/google/login</code> redirects the browser to Google.' },
-      { nodes: ['google', 'browser'], path: 'p-br-goog', rev: true, text: 'Google redirects back to <code>/api/auth/google/callback?code=…</code>.' },
-      { nodes: ['web', 'api'], path: 'p-web-api', text: 'The callback reaches <b>api</b> through the web proxy.' },
-      { nodes: ['api', 'google'], path: 'p-api-goog', text: 'api exchanges the <b>code</b> for the user’s verified email.' },
-      { nodes: ['api', 'db'], path: 'p-api-db', text: 'Allowlist check, then upsert user and member in <b>db</b>. Not allowed: <code>/?auth_error=not_allowed</code>.' },
-      { nodes: ['api', 'web', 'browser'], path: 'p-web-api', rev: true, text: 'api answers <code>Set-Cookie: session</code> + <b>302 /</b>. The app opens on Home.' },
+    { id: 'signin', name: 'What happens when I sign in?', steps: [
+      { nodes: ['browser', 'web'], path: 'p-br-web', text: 'You open the app. It asks: “am I signed in already?”' },
+      { nodes: ['web', 'api'], path: 'p-web-api', text: 'The front desk passes the question to the brain.' },
+      { nodes: ['api', 'web'], path: 'p-web-api', rev: true, text: 'The brain says “no” (you carry no badge yet), so the app shows the <b>sign-in screen</b>.' },
+      { nodes: ['browser', 'google'], path: 'p-br-goog', text: 'You tap <b>Sign in with Google</b>. Your browser is sent to Google to prove who you are.' },
+      { nodes: ['google', 'browser'], path: 'p-br-goog', rev: true, text: 'Google sends you back with a <b>one-time ticket</b>.' },
+      { nodes: ['web', 'api'], path: 'p-web-api', text: 'Your browser hands that ticket to the brain, via the front desk.' },
+      { nodes: ['api', 'google'], path: 'p-api-goog', text: 'The brain checks the ticket with Google and learns your <b>email address</b>.' },
+      { nodes: ['api', 'db'], path: 'p-api-db', text: 'It looks in the database: is this email on the <b>allowed list</b>? (Only the two partners are.)' },
+      { nodes: ['api', 'web'], path: 'p-web-api', rev: true, text: 'Yes! The brain sends back a <b>cookie</b>: a badge your browser will show on every later request.' },
+      { nodes: ['web', 'browser'], path: 'p-br-web', rev: true, text: 'You land on the home screen, signed in.' },
     ]},
-    { id: 'add', name: 'Add an expense', steps: [
-      { nodes: ['browser', 'web'], path: 'p-br-web', text: '<code>POST /api/groups/{id}/expenses</code> with amount in <b>integer cents</b>, payer, category, optional split override.' },
-      { nodes: ['web', 'api'], path: 'p-web-api', text: 'web proxies the request to <b>api</b> with the session cookie.' },
-      { nodes: ['api'], text: 'api validates (cents &gt; 0, percents sum to 100) and computes <b>shares</b>: rounded down, leftover cent to the payer.' },
-      { nodes: ['api', 'db'], path: 'p-api-db', text: 'One transaction: <code>INSERT expense</code> + <code>INSERT shares</code> (materialized), then <code>COMMIT</code>.' },
-      { nodes: ['db', 'volume'], path: 'p-db-vol', text: 'Postgres writes WAL and data files, fsynced into the <b>pgdata</b> volume. This is what survives restarts.' },
-      { nodes: ['db', 'api'], path: 'p-api-db', rev: true, text: 'db returns the new rows to api.' },
-      { nodes: ['api', 'web'], path: 'p-web-api', rev: true, text: 'api answers <b>201</b> with JSON (camelCase).' },
-      { nodes: ['web', 'browser'], path: 'p-br-web', rev: true, text: 'The app invalidates <b>balance</b> and <b>expenses</b> queries; the refetch shows the new “who owes whom”.' },
+    { id: 'start', name: 'How does it all start up?', steps: [
+      { nodes: ['volume', 'db'], path: 'p-db-vol', rev: true, text: 'The <b>database</b> starts first and plugs in its disk shelf. First time: empty. Later: all the old data is there.' },
+      { nodes: ['db'], text: 'It runs a <b>health check</b>, like asking “are you ready?” again and again until it says yes. Nothing else starts before that.' },
+      { nodes: ['env', 'api'], path: 'p-env-api', text: 'The <b>brain</b> starts and reads the secret settings: passwords and keys.' },
+      { nodes: ['api', 'db'], path: 'p-api-db', text: 'It makes sure the database layout is up to date (a <b>migration</b>: like adding a column to a spreadsheet to match the newest app).' },
+      { nodes: ['web', 'api'], path: 'p-web-api', rev: true, text: 'Then the <b>front desk</b> starts and learns where to forward requests.' },
+      { nodes: ['browser', 'web'], path: 'p-br-web', rev: true, text: 'Only the front desk has a door open to the outside, so now you can use the app. All of this was started by <b>one command</b>.' },
     ]},
-    { id: 'backup', name: 'Backup', steps: [
-      { nodes: ['db'], text: 'Once a day the scheduler (Coolify) runs <code>pg_dump</code> against <b>db</b>.' },
-      { nodes: ['volume', 's3'], path: 'p-vol-s3', text: 'The dump is uploaded to <b>object storage</b>. The volume alone is not a backup: it lives on the same host.' },
-      { nodes: ['s3', 'db'], text: '<b>Restore test</b> (do it once before dogfooding): <code>pg_restore</code> into a fresh db and check the balance matches.' },
+    { id: 'backup', name: 'How is my data kept safe?', steps: [
+      { nodes: ['db'], text: 'Once a day, a <b>full copy</b> of the database is made.' },
+      { nodes: ['volume', 's3'], path: 'p-vol-s3', text: 'The copy is uploaded to a <b>different place</b> (cloud storage). If this computer broke, the shelf would be lost, but this copy would not.' },
+      { nodes: ['s3', 'db'], text: 'Good habit: <b>practise restoring</b> the copy at least once. A backup you have never tested is only a hope.' },
     ]},
-    { id: 'down', name: 'down vs down -v', steps: [
-      { gone: ['web', 'api', 'db'], text: '<code>docker compose down</code>: containers and network are removed.' },
-      { nodes: ['volume'], text: 'The named volume <b>pgdata</b> stays. All expenses are still on disk.' },
-      { nodes: ['db', 'volume'], path: 'p-db-vol', rev: true, text: '<code>docker compose up</code>: a new db container mounts the same volume. Data intact; migrations are a no-op.' },
-      { gone: ['web', 'api', 'db', 'volume'], text: '<code>docker compose down -v</code>: the volume is deleted too. <b>All data is gone.</b>' },
-      { nodes: ['s3', 'volume'], path: 'p-vol-s3', rev: true, text: 'Recovery: restore the latest dump from <b>S3</b> into a new volume. This is why backups exist.' },
+    { id: 'down', name: 'What if I switch everything off?', steps: [
+      { gone: ['web', 'api', 'db'], text: 'Running <code>docker compose down</code> removes the three boxes: front desk, brain and database program.' },
+      { nodes: ['volume'], text: 'But the <b>disk shelf</b> stays. All your expenses are still safely on it.' },
+      { nodes: ['db', 'volume'], path: 'p-db-vol', rev: true, text: 'Running <code>docker compose up</code> makes a <b>new</b> database that plugs into the same shelf. Nothing was lost.' },
+      { gone: ['web', 'api', 'db', 'volume'], text: 'Running <code>down -v</code> also throws the shelf away. <b>The data is gone.</b>' },
+      { nodes: ['s3', 'volume'], path: 'p-vol-s3', rev: true, text: 'Recovery: copy the latest <b>backup</b> from cloud storage onto a new shelf. That’s why backups exist.' },
     ]},
   ];
 
-  // ---- player ----
   const packet = $('#packet');
   let scn = null, idx = -1, timer = null, raf = 0, playing = false;
 
@@ -332,7 +382,7 @@
   SCENARIOS.forEach((s) => {
     const b = document.createElement('button');
     b.textContent = s.name; b.dataset.id = s.id; b.setAttribute('aria-pressed', 'false');
-    b.addEventListener('click', () => { start(s); });
+    b.addEventListener('click', () => start(s));
     bar.appendChild(b);
   });
 
@@ -346,10 +396,10 @@
     const path = $('#' + pathId);
     const len = path.getTotalLength();
     packet.setAttribute('visibility', 'visible');
-    const dur = 1100, t0 = performance.now();
+    const dur = 1200, t0 = performance.now();
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     function frame(now) {
-      let t = reduce ? 1 : Math.min(1, (now - t0) / dur);
+      const t = reduce ? 1 : Math.min(1, (now - t0) / dur);
       const e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
       const p = path.getPointAtLength((rev ? 1 - e : e) * len);
       packet.setAttribute('cx', p.x); packet.setAttribute('cy', p.y);
@@ -366,14 +416,13 @@
     (st.gone || []).forEach((n) => $('#n-' + n).classList.add('gone'));
     if (st.path) { $('#' + st.path).classList.add('hot'); animate(st.path, !!st.rev); }
     else { cancelAnimationFrame(raf); packet.setAttribute('visibility', 'hidden'); }
-    $('#caption').innerHTML = '<b>Step ' + (i + 1) + ' / ' + scn.steps.length + '.</b> ' + st.text;
+    $('#caption').innerHTML = '<b class="n">Step ' + (i + 1) + ' of ' + scn.steps.length + '.</b> ' + st.text;
     document.querySelectorAll('#stepDots button').forEach((b, k) => {
       if (k === i) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
     });
     $('#prev').disabled = i === 0;
     $('#next').disabled = i === scn.steps.length - 1;
-    // keep the compose highlight in sync with the first lit node when nothing is selected
-    if (selected === null && st.nodes && st.nodes[0]) highlightCompose(st.nodes[st.nodes.length > 1 ? 1 : 0]);
+    if (selected === null && st.nodes && st.nodes.length) highlightCompose(st.nodes[st.nodes.length > 1 ? 1 : 0]);
   }
 
   function stopPlay() { playing = false; clearTimeout(timer); $('#play').textContent = '▶ Play'; }
@@ -381,13 +430,13 @@
     if (!playing) return;
     if (idx >= scn.steps.length - 1) { stopPlay(); return; }
     show(idx + 1);
-    timer = setTimeout(tick, 3200);
+    timer = setTimeout(tick, 4500);
   }
   function play() {
     if (!scn) return;
     if (idx >= scn.steps.length - 1) show(0);
     playing = true; $('#play').textContent = '❚❚ Pause';
-    timer = setTimeout(tick, 3200);
+    timer = setTimeout(tick, 4500);
   }
 
   function start(s) {
@@ -408,11 +457,10 @@
   $('#prev').addEventListener('click', () => { stopPlay(); if (scn && idx > 0) show(idx - 1); });
   $('#next').addEventListener('click', () => { stopPlay(); if (scn && idx < scn.steps.length - 1) show(idx + 1); });
   $('#play').addEventListener('click', () => { if (playing) stopPlay(); else play(); });
-  $('#prev').disabled = $('#next').disabled = $('#play').disabled = true;
-  $('#play').disabled = false;
+  $('#prev').disabled = $('#next').disabled = true;
 
   select('api');
-  start(SCENARIOS[2]);
+  start(SCENARIOS[0]);
 })();
 </script>
 </body>
